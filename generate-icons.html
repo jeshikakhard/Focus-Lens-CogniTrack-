@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<head><title>Generate FocusLens Icons</title></head>
+<body>
+<canvas id="c192" width="192" height="192"></canvas>
+<canvas id="c512" width="512" height="512"></canvas>
+<div id="links" style="margin-top:20px"></div>
+<script>
+function drawIcon(canvas) {
+  const size = canvas.width;
+  const ctx = canvas.getContext('2d');
+  const cx = size / 2, cy = size / 2;
+  const pad = size * 0.1;
+
+  // Background
+  ctx.fillStyle = '#0f0f0f';
+  ctx.beginPath();
+  ctx.roundRect(0, 0, size, size, size * 0.2);
+  ctx.fill();
+
+  // Outer ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.35, 0, Math.PI * 2);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = size * 0.05;
+  ctx.stroke();
+
+  // Inner ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.2, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+  ctx.lineWidth = size * 0.025;
+  ctx.stroke();
+
+  // Center dot
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.08, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+
+  // Accent tick marks
+  for (let i = 0; i < 4; i++) {
+    const angle = (i / 4) * Math.PI * 2 - Math.PI / 2;
+    const r1 = size * 0.38;
+    const r2 = size * 0.44;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(angle) * r1, cy + Math.sin(angle) * r1);
+    ctx.lineTo(cx + Math.cos(angle) * r2, cy + Math.sin(angle) * r2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = size * 0.025;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+}
+
+['c192', 'c512'].forEach(id => {
+  const canvas = document.getElementById(id);
+  drawIcon(canvas);
+  const size = id.includes('192') ? 192 : 512;
+  canvas.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `icon-${size}.png`;
+    a.textContent = `⬇ Download icon-${size}.png`;
+    a.style.cssText = 'display:block;margin:8px 0;font-family:sans-serif;font-size:14px;color:#0066cc';
+    document.getElementById('links').appendChild(a);
+  });
+});
+</script>
+</body>
+</html>

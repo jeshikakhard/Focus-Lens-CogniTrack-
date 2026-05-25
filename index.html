@@ -1,0 +1,2640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<meta name="theme-color" content="#0f0f0f"/>
+<title>FocusLens</title>
+<link rel="manifest" href="manifest.json"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Sans:wght@300;400;500&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet"/>
+<style>
+/* ============================================================
+   RESET & BASE
+============================================================ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 15px; }
+body {
+  font-family: 'DM Sans', sans-serif;
+  background: #0f0f0f;
+  color: #e8e8e8;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+a { color: inherit; text-decoration: none; }
+button { font-family: inherit; cursor: pointer; }
+input, select, textarea { font-family: inherit; }
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: #1a1a1a; }
+::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+
+/* ============================================================
+   PAGE ROUTING — only one page visible at a time
+============================================================ */
+.page { display: none; }
+.page.active { display: flex; }
+
+/* ============================================================
+   AUTH PAGE
+============================================================ */
+#page-auth {
+  min-height: 100vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #0f0f0f;
+  position: relative;
+  overflow: hidden;
+}
+#auth-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+.auth-box {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 420px;
+  padding: 20px;
+}
+.auth-logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 36px;
+  justify-content: center;
+}
+.auth-logo-ring {
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.auth-logo-dot { width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+.auth-logo-name {
+  font-family: 'Syne', sans-serif;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: -0.02em;
+}
+.auth-card {
+  background: #1a1a1a;
+  border: 1px solid #2a2a2a;
+  border-radius: 16px;
+  padding: 32px;
+}
+.auth-tabs {
+  display: flex;
+  background: #111;
+  border-radius: 8px;
+  padding: 4px;
+  margin-bottom: 28px;
+  gap: 4px;
+}
+.auth-tab {
+  flex: 1;
+  padding: 9px 0;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: #666;
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  transition: all 0.2s;
+}
+.auth-tab.active { background: #fff; color: #000; }
+.auth-form { display: none; flex-direction: column; gap: 16px; }
+.auth-form.active { display: flex; }
+.form-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: #888;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.form-input {
+  width: 100%;
+  background: #111;
+  border: 1px solid #2a2a2a;
+  border-radius: 8px;
+  padding: 11px 14px;
+  color: #e8e8e8;
+  font-size: 0.9rem;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.form-input:focus { border-color: #555; }
+.form-input::placeholder { color: #444; }
+.form-select {
+  width: 100%;
+  background: #111;
+  border: 1px solid #2a2a2a;
+  border-radius: 8px;
+  padding: 11px 14px;
+  color: #e8e8e8;
+  font-size: 0.9rem;
+  outline: none;
+  appearance: none;
+  cursor: pointer;
+}
+.btn-auth {
+  width: 100%;
+  padding: 13px;
+  background: #fff;
+  color: #000;
+  border: none;
+  border-radius: 8px;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  transition: opacity 0.2s;
+  margin-top: 4px;
+}
+.btn-auth:hover { opacity: 0.88; }
+.auth-demo {
+  text-align: center;
+  font-size: 0.78rem;
+  color: #555;
+  margin-top: 12px;
+}
+.auth-demo-link { color: #888; cursor: pointer; text-decoration: underline; }
+.auth-error {
+  background: rgba(239,68,68,0.15);
+  border: 1px solid rgba(239,68,68,0.3);
+  border-radius: 8px;
+  padding: 10px 14px;
+  color: #f87171;
+  font-size: 0.82rem;
+  display: none;
+}
+.auth-error.show { display: block; }
+
+/* ============================================================
+   APP LAYOUT
+============================================================ */
+#page-app {
+  min-height: 100vh;
+  flex-direction: row;
+}
+
+/* SIDEBAR */
+.sidebar {
+  width: 240px;
+  min-height: 100vh;
+  background: #141414;
+  border-right: 1px solid #222;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  position: fixed;
+  left: 0; top: 0; bottom: 0;
+  z-index: 100;
+  transition: transform 0.3s ease;
+}
+.sidebar-header {
+  padding: 22px 18px 18px;
+  border-bottom: 1px solid #222;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sidebar-logo-ring {
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.sidebar-logo-dot { width: 9px; height: 9px; border-radius: 50%; background: #fff; }
+.sidebar-logo-name {
+  font-family: 'Syne', sans-serif;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #fff;
+}
+.sidebar-nav {
+  flex: 1;
+  padding: 12px 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: #666;
+  font-size: 0.84rem;
+  font-weight: 400;
+  border: none;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.nav-link:hover { background: #1e1e1e; color: #ccc; }
+.nav-link.active { background: #fff; color: #000; font-weight: 500; }
+.nav-link .nav-icon { width: 18px; text-align: center; font-size: 0.9rem; flex-shrink: 0; }
+.nav-sep { height: 1px; background: #222; margin: 8px 10px; }
+.nav-admin-tag {
+  font-size: 0.58rem;
+  font-family: 'DM Mono', monospace;
+  background: #fff;
+  color: #000;
+  padding: 2px 5px;
+  border-radius: 3px;
+  margin-left: auto;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.sidebar-footer {
+  padding: 14px 16px;
+  border-top: 1px solid #222;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sidebar-avatar {
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  background: #fff;
+  color: #000;
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'Syne', sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.sidebar-user-info { flex: 1; min-width: 0; }
+.sidebar-user-name {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #ddd;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sidebar-user-role {
+  font-size: 0.68rem;
+  color: #555;
+  font-family: 'DM Mono', monospace;
+}
+.btn-logout {
+  width: 28px; height: 28px;
+  border: 1px solid #333;
+  background: transparent;
+  border-radius: 6px;
+  color: #555;
+  font-size: 0.85rem;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+.btn-logout:hover { border-color: #ef4444; color: #ef4444; }
+
+/* MAIN CONTENT */
+.main-content {
+  flex: 1;
+  margin-left: 240px;
+  min-height: 100vh;
+  background: #0f0f0f;
+  display: flex;
+  flex-direction: column;
+}
+.topbar {
+  position: sticky; top: 0; z-index: 50;
+  background: rgba(15,15,15,0.9);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid #222;
+  padding: 14px 28px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.menu-btn {
+  display: none;
+  width: 32px; height: 32px;
+  background: transparent;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #888;
+  font-size: 1rem;
+  align-items: center;
+  justify-content: center;
+}
+.topbar-title {
+  flex: 1;
+  font-family: 'Syne', sans-serif;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #fff;
+}
+.topbar-right { display: flex; align-items: center; gap: 12px; }
+.sync-pill {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 0.72rem;
+  color: #555;
+  font-family: 'DM Mono', monospace;
+}
+.sync-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: #22c55e;
+  animation: blink 2.5s ease-in-out infinite;
+}
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+.sync-dot.syncing { background: #f59e0b; animation: none; }
+.sync-dot.error   { background: #ef4444; animation: none; }
+.btn-install-pwa {
+  display: none;
+  padding: 6px 14px;
+  background: #fff;
+  color: #000;
+  border: none;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+.btn-install-pwa.visible { display: block; }
+
+.view-area { padding: 28px; flex: 1; }
+.view { display: none; }
+.view.active { display: block; animation: fadeIn 0.25s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+/* ============================================================
+   SHARED COMPONENTS
+============================================================ */
+/* Cards */
+.card {
+  background: #1a1a1a;
+  border: 1px solid #242424;
+  border-radius: 12px;
+  padding: 20px;
+  transition: border-color 0.2s;
+}
+.card:hover { border-color: #333; }
+.card-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 16px;
+}
+.card-title {
+  font-family: 'Syne', sans-serif;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #ccc;
+  letter-spacing: 0.04em;
+}
+.card-badge {
+  font-family: 'DM Mono', monospace;
+  font-size: 0.68rem;
+  background: #252525;
+  color: #888;
+  padding: 3px 8px;
+  border-radius: 4px;
+}
+
+/* Grid helpers */
+.g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.g3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+.g4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 14px; }
+@media(max-width:1100px) { .g4 { grid-template-columns: 1fr 1fr; } }
+@media(max-width:900px)  { .g3,.g2 { grid-template-columns: 1fr; } }
+
+/* Stat card */
+.stat-card {
+  background: #1a1a1a;
+  border: 1px solid #242424;
+  border-radius: 12px;
+  padding: 18px 20px;
+}
+.stat-label {
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: #666;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+  font-family: 'DM Mono', monospace;
+}
+.stat-value {
+  font-family: 'Syne', sans-serif;
+  font-size: 2rem;
+  font-weight: 700;
+  color: #fff;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.stat-sub { font-size: 0.72rem; color: #555; margin-top: 6px; font-family: 'DM Mono', monospace; }
+
+/* Buttons */
+.btn-primary {
+  padding: 10px 20px;
+  background: #fff;
+  color: #000;
+  border: none;
+  border-radius: 7px;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+.btn-primary:hover { opacity: 0.85; }
+.btn-sm {
+  padding: 7px 14px;
+  background: transparent;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #888;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+.btn-sm:hover { border-color: #fff; color: #fff; }
+.btn-danger-sm {
+  padding: 7px 14px;
+  background: transparent;
+  border: 1px solid rgba(239,68,68,0.3);
+  border-radius: 6px;
+  color: #ef4444;
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.btn-danger-sm:hover { background: rgba(239,68,68,0.08); }
+.btn-icon {
+  width: 28px; height: 28px;
+  background: transparent;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #666;
+  font-size: 0.8rem;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+.btn-icon:hover { border-color: #999; color: #ccc; }
+.btn-icon.red:hover { border-color: #ef4444; color: #ef4444; }
+
+/* Tags */
+.tag {
+  display: inline-block;
+  font-size: 0.65rem;
+  font-family: 'DM Mono', monospace;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid;
+}
+.tag-green  { background: rgba(34,197,94,0.1);  color: #22c55e; border-color: rgba(34,197,94,0.25); }
+.tag-red    { background: rgba(239,68,68,0.1);  color: #ef4444; border-color: rgba(239,68,68,0.25); }
+.tag-gray   { background: rgba(255,255,255,0.06); color: #888; border-color: #333; }
+.tag-yellow { background: rgba(234,179,8,0.1);  color: #eab308; border-color: rgba(234,179,8,0.25); }
+.tag-white  { background: #fff; color: #000; border-color: #fff; }
+
+/* Progress bar */
+.prog-track { height: 4px; background: #2a2a2a; border-radius: 2px; overflow: hidden; }
+.prog-fill  { height: 100%; border-radius: 2px; background: #fff; transition: width 0.8s ease; }
+.prog-fill.green  { background: #22c55e; }
+.prog-fill.yellow { background: #eab308; }
+.prog-fill.red    { background: #ef4444; }
+
+/* Table */
+.tbl { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.tbl th {
+  text-align: left; padding: 10px 14px;
+  font-size: 0.65rem; font-weight: 600;
+  color: #555; letter-spacing: 0.08em; text-transform: uppercase;
+  border-bottom: 1px solid #222;
+  font-family: 'DM Mono', monospace;
+}
+.tbl td { padding: 11px 14px; border-bottom: 1px solid #1d1d1d; vertical-align: middle; color: #ccc; }
+.tbl tr:last-child td { border-bottom: none; }
+.tbl tbody tr { transition: background 0.15s; }
+.tbl tbody tr:hover { background: rgba(255,255,255,0.02); }
+
+/* Toggle */
+.toggle-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 13px 0;
+  border-bottom: 1px solid #1e1e1e;
+}
+.toggle-row:last-child { border-bottom: none; }
+.toggle-info-title { font-size: 0.85rem; font-weight: 500; color: #ddd; }
+.toggle-info-sub   { font-size: 0.73rem; color: #555; margin-top: 2px; }
+.toggle-switch {
+  width: 40px; height: 22px;
+  border-radius: 11px;
+  background: #2a2a2a;
+  border: 1px solid #333;
+  cursor: pointer; position: relative;
+  transition: all 0.25s; flex-shrink: 0;
+}
+.toggle-switch.on { background: #fff; border-color: #fff; }
+.toggle-knob {
+  position: absolute; top: 2px; left: 2px;
+  width: 16px; height: 16px; border-radius: 50%;
+  background: #666; transition: transform 0.25s;
+}
+.toggle-switch.on .toggle-knob { background: #000; transform: translateX(18px); }
+
+/* Misc */
+.divider { height: 1px; background: #1e1e1e; margin: 16px 0; }
+.muted  { color: #555; }
+.muted2 { color: #888; }
+.mono   { font-family: 'DM Mono', monospace; }
+.bold   { font-weight: 600; }
+.flex   { display: flex; }
+.items-center { align-items: center; }
+.gap-2  { gap: 8px; }
+.gap-3  { gap: 12px; }
+.gap-4  { gap: 16px; }
+.just-between { justify-content: space-between; }
+.mt-1   { margin-top: 8px; }
+.mt-2   { margin-top: 16px; }
+.mt-3   { margin-top: 24px; }
+.mb-2   { margin-bottom: 16px; }
+.w-full { width: 100%; }
+.hidden { display: none !important; }
+.text-sm { font-size: 0.78rem; }
+
+/* Inline form row */
+.form-row { display: flex; gap: 8px; align-items: flex-end; }
+.form-row .form-input { flex: 1; margin: 0; }
+
+/* Settings sections */
+.settings-section {
+  background: #1a1a1a;
+  border: 1px solid #242424;
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+.settings-section-title {
+  padding: 16px 20px;
+  font-family: 'Syne', sans-serif;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #aaa;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-bottom: 1px solid #222;
+  background: #161616;
+}
+.settings-body { padding: 0 20px; }
+.settings-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 0; gap: 16px;
+  border-bottom: 1px solid #1e1e1e;
+}
+.settings-row:last-child { border-bottom: none; }
+.settings-row-label { font-size: 0.84rem; font-weight: 500; color: #ccc; }
+.settings-row-sub   { font-size: 0.72rem; color: #555; margin-top: 2px; }
+
+/* Score ring */
+.score-hero {
+  background: #141414;
+  border: 1px solid #242424;
+  border-radius: 16px;
+  padding: 32px 36px;
+  display: flex; align-items: center; gap: 40px;
+  margin-bottom: 20px;
+}
+.score-ring-wrap { position: relative; width: 150px; height: 150px; flex-shrink: 0; }
+#canvas-score { position: absolute; inset: 0; }
+.score-ring-inner {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.score-num {
+  font-family: 'Syne', sans-serif;
+  font-size: 2.6rem; font-weight: 800;
+  color: #fff; line-height: 1;
+  letter-spacing: -0.03em;
+}
+.score-lbl {
+  font-size: 0.62rem; color: #555;
+  letter-spacing: 0.1em; text-transform: uppercase;
+  font-family: 'DM Mono', monospace;
+  margin-top: 3px;
+}
+.score-meta { flex: 1; }
+.score-greeting {
+  font-family: 'Syne', sans-serif;
+  font-size: 1.6rem; font-weight: 700;
+  color: #fff; margin-bottom: 8px; letter-spacing: -0.02em;
+}
+.score-insight { font-size: 0.84rem; color: #777; line-height: 1.7; margin-bottom: 20px; max-width: 480px; }
+.score-stats { display: flex; gap: 28px; }
+.score-stat-val { font-family: 'DM Mono', monospace; font-size: 1rem; color: #fff; }
+.score-stat-lbl { font-size: 0.65rem; color: #555; letter-spacing: 0.08em; text-transform: uppercase; margin-top: 2px; }
+
+/* Bar chart */
+.bar-chart { display: flex; align-items: flex-end; gap: 5px; height: 90px; }
+.bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.bar { width: 100%; min-height: 2px; border-radius: 2px 2px 0 0; background: #333; transition: height 0.6s ease; }
+.bar.today { background: #fff; }
+.bar-day-lbl { font-size: 0.6rem; color: #555; font-family: 'DM Mono', monospace; }
+
+/* Usage rows */
+.usage-row {
+  display: grid; grid-template-columns: 28px 1fr auto auto;
+  gap: 10px; align-items: center; padding: 9px 0;
+  border-bottom: 1px solid #1d1d1d;
+}
+.usage-row:last-child { border-bottom: none; }
+.usage-icon { font-size: 1rem; text-align: center; }
+.usage-name { font-size: 0.82rem; font-weight: 500; color: #ccc; }
+.usage-bar-track { height: 3px; background: #2a2a2a; border-radius: 2px; margin-top: 4px; }
+.usage-bar-fill  { height: 100%; background: #fff; border-radius: 2px; }
+.usage-time { font-family: 'DM Mono', monospace; font-size: 0.73rem; color: #666; }
+
+/* Tracker */
+.tracker-circle-wrap {
+  width: 160px; height: 160px; border-radius: 50%;
+  border: 1.5px solid #333;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  transition: all 0.4s;
+}
+.tracker-circle-wrap.running {
+  border-color: #fff;
+  box-shadow: 0 0 0 8px rgba(255,255,255,0.04), 0 0 0 16px rgba(255,255,255,0.02);
+  animation: trackerPulse 2s ease-in-out infinite;
+}
+@keyframes trackerPulse {
+  0%,100% { box-shadow: 0 0 0 8px rgba(255,255,255,0.04), 0 0 0 16px rgba(255,255,255,0.02); }
+  50%      { box-shadow: 0 0 0 14px rgba(255,255,255,0.06), 0 0 0 26px rgba(255,255,255,0.01); }
+}
+.tracker-time {
+  font-family: 'DM Mono', monospace;
+  font-size: 1.8rem; font-weight: 300; color: #fff; letter-spacing: 0.04em;
+}
+.tracker-app-lbl { font-size: 0.7rem; color: #555; margin-top: 4px; text-align: center; max-width: 120px; }
+.sim-chip {
+  display: flex; align-items: center; gap: 6px;
+  padding: 7px 13px;
+  background: #1e1e1e; border: 1px solid #2a2a2a;
+  border-radius: 7px; color: #888; font-size: 0.78rem;
+  cursor: pointer; transition: all 0.15s;
+}
+.sim-chip:hover { border-color: #555; color: #ccc; }
+.sim-chip.active { border-color: #fff; color: #fff; background: rgba(255,255,255,0.06); }
+
+/* Admin */
+.admin-header {
+  background: #141414;
+  border: 1px solid #242424;
+  border-radius: 12px;
+  padding: 20px 24px;
+  display: flex; align-items: center; gap: 16px;
+  margin-bottom: 20px;
+}
+.admin-header-icon {
+  width: 40px; height: 40px; border: 1px solid #333;
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.1rem; flex-shrink: 0;
+}
+.admin-header-title {
+  font-family: 'Syne', sans-serif;
+  font-size: 1.1rem; font-weight: 700; color: #fff;
+}
+.admin-header-sub { font-size: 0.75rem; color: #555; font-family: 'DM Mono', monospace; }
+.hash-pill {
+  font-family: 'DM Mono', monospace;
+  font-size: 0.65rem; color: #555;
+  background: #1e1e1e; border: 1px solid #2a2a2a;
+  padding: 2px 6px; border-radius: 4px;
+  max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: inline-block;
+}
+
+/* User detail drawer */
+.user-drawer {
+  background: #1a1a1a; border: 1px solid #242424;
+  border-radius: 12px; padding: 24px; margin-top: 16px;
+  display: none; animation: fadeIn 0.25s ease;
+}
+.user-drawer.open { display: block; }
+
+/* Analysis result */
+.analyze-result {
+  background: #141414; border: 1px solid #2a2a2a;
+  border-radius: 10px; padding: 18px;
+  border-left: 3px solid #555;
+  margin-top: 16px; display: none;
+}
+.analyze-result.show { display: block; }
+.analyze-result.productive { border-left-color: #22c55e; }
+.analyze-result.distraction { border-left-color: #ef4444; }
+.analyze-score-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.analyze-score-lbl { font-size: 0.7rem; color: #555; font-family: 'DM Mono', monospace; white-space: nowrap; }
+.analyze-score-val { font-family: 'DM Mono', monospace; font-size: 0.78rem; font-weight: 500; min-width: 40px; text-align: right; }
+
+/* Toast */
+#toast-container {
+  position: fixed; bottom: 24px; right: 24px;
+  z-index: 9999; display: flex; flex-direction: column; gap: 8px;
+}
+.toast {
+  background: #1e1e1e; border: 1px solid #333;
+  border-radius: 8px; padding: 11px 16px;
+  font-size: 0.82rem; color: #ddd;
+  display: flex; align-items: center; gap: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  animation: slideInToast 0.3s ease;
+  max-width: 300px;
+}
+.toast.success { border-left: 3px solid #22c55e; }
+.toast.error   { border-left: 3px solid #ef4444; }
+.toast.info    { border-left: 3px solid #888; }
+@keyframes slideInToast { from { opacity:0; transform:translateX(20px); } to { opacity:1; transform:translateX(0); } }
+@keyframes slideOutToast { to { opacity:0; transform:translateX(20px); } }
+
+/* Modal */
+#modal-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.7);
+  backdrop-filter: blur(4px);
+  z-index: 200; display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+#modal-backdrop.hidden { display: none; }
+.modal-box {
+  background: #1a1a1a; border: 1px solid #333;
+  border-radius: 16px; padding: 32px;
+  width: 100%; max-width: 460px;
+  position: relative;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.5);
+  animation: fadeIn 0.2s ease;
+}
+.modal-close-btn {
+  position: absolute; top: 16px; right: 16px;
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 1px solid #333; background: transparent;
+  color: #666; cursor: pointer; font-size: 0.75rem;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.2s;
+}
+.modal-close-btn:hover { border-color: #fff; color: #fff; }
+.modal-title {
+  font-family: 'Syne', sans-serif;
+  font-size: 1.2rem; font-weight: 700; color: #fff; margin-bottom: 6px;
+}
+.modal-sub { font-size: 0.8rem; color: #666; margin-bottom: 24px; }
+
+/* Insights */
+.insight-row {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 10px 0; border-bottom: 1px solid #1d1d1d;
+}
+.insight-row:last-child { border-bottom: none; }
+.insight-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: #444; margin-top: 5px; flex-shrink: 0;
+}
+.insight-text { font-size: 0.8rem; color: #777; line-height: 1.6; }
+
+/* Goals */
+.goal-card {
+  background: #1a1a1a; border: 1px solid #242424;
+  border-radius: 12px; padding: 20px;
+  transition: border-color 0.2s;
+}
+.goal-card:hover { border-color: #333; }
+
+/* Reports */
+.report-section {
+  background: #1a1a1a; border: 1px solid #242424;
+  border-radius: 12px; padding: 22px; margin-bottom: 16px;
+}
+.report-section-title {
+  font-family: 'Syne', sans-serif; font-size: 0.8rem; font-weight: 600;
+  color: #aaa; letter-spacing: 0.06em; text-transform: uppercase;
+  margin-bottom: 16px;
+}
+.report-metric-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; margin-bottom: 16px; }
+@media(max-width:900px) { .report-metric-grid { grid-template-columns: 1fr 1fr; } }
+
+/* Responsive */
+@media(max-width:800px) {
+  .sidebar { transform: translateX(-100%); }
+  .sidebar.open { transform: translateX(0); }
+  .main-content { margin-left: 0; }
+  .menu-btn { display: flex; }
+  .view-area { padding: 16px; }
+  .score-hero { flex-direction: column; text-align: center; }
+  .score-stats { justify-content: center; }
+}
+</style>
+</head>
+<body>
+
+<!-- ======================================================
+     AUTH PAGE
+====================================================== -->
+<div id="page-auth" class="page active">
+  <canvas id="auth-canvas"></canvas>
+  <div class="auth-box">
+    <div class="auth-logo">
+      <div class="auth-logo-ring"><div class="auth-logo-dot"></div></div>
+      <span class="auth-logo-name">FocusLens</span>
+    </div>
+    <div class="auth-card">
+      <div class="auth-tabs">
+        <button class="auth-tab active" id="tab-signin-btn">Sign In</button>
+        <button class="auth-tab" id="tab-register-btn">Create Account</button>
+      </div>
+
+      <!-- Sign In Form -->
+      <div class="auth-form active" id="form-signin">
+        <div id="signin-error" class="auth-error"></div>
+        <div>
+          <label class="form-label">Email</label>
+          <input type="email" id="signin-email" class="form-input" placeholder="you@example.com"/>
+        </div>
+        <div>
+          <label class="form-label">Password</label>
+          <input type="password" id="signin-pass" class="form-input" placeholder="Enter password"/>
+        </div>
+        <button class="btn-auth" id="do-signin">Sign In →</button>
+        <div class="auth-demo">
+          Demo: <span class="auth-demo-link" id="fill-demo">demo@focuslens.app / demo123</span>
+        </div>
+      </div>
+
+      <!-- Register Form -->
+      <div class="auth-form" id="form-register">
+        <div id="register-error" class="auth-error"></div>
+        <div>
+          <label class="form-label">Full Name</label>
+          <input type="text" id="reg-name" class="form-input" placeholder="Alex Johnson"/>
+        </div>
+        <div>
+          <label class="form-label">Email</label>
+          <input type="email" id="reg-email" class="form-input" placeholder="you@example.com"/>
+        </div>
+        <div>
+          <label class="form-label">Password (min 8 chars)</label>
+          <input type="password" id="reg-pass" class="form-input" placeholder="Create a password"/>
+        </div>
+        <div>
+          <label class="form-label">Primary Goal</label>
+          <select id="reg-goal" class="form-select">
+            <option value="studying">📚 Studying / Learning</option>
+            <option value="working">💼 Deep Work / Professional</option>
+            <option value="creative">🎨 Creative Projects</option>
+            <option value="fitness">🏃 Health & Fitness</option>
+          </select>
+        </div>
+        <button class="btn-auth" id="do-register">Create Account →</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================================================
+     APP PAGE
+====================================================== -->
+<div id="page-app" class="page">
+
+  <!-- Sidebar -->
+  <nav class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="sidebar-logo-ring"><div class="sidebar-logo-dot"></div></div>
+      <span class="sidebar-logo-name">FocusLens</span>
+    </div>
+    <div class="sidebar-nav" id="sidebar-nav">
+      <button class="nav-link active" data-view="dashboard">
+        <span class="nav-icon">◎</span> Dashboard
+      </button>
+      <button class="nav-link" data-view="tracker">
+        <span class="nav-icon">⏱</span> Live Tracker
+      </button>
+      <button class="nav-link" data-view="apps">
+        <span class="nav-icon">⬡</span> App Usage
+      </button>
+      <button class="nav-link" data-view="web">
+        <span class="nav-icon">◈</span> Web Activity
+      </button>
+      <button class="nav-link" data-view="content">
+        <span class="nav-icon">▶</span> Content Analysis
+      </button>
+      <button class="nav-link" data-view="goals">
+        <span class="nav-icon">◇</span> Goals
+      </button>
+      <button class="nav-link" data-view="reports">
+        <span class="nav-icon">≡</span> Reports
+      </button>
+      <div class="nav-sep"></div>
+      <button class="nav-link" data-view="settings">
+        <span class="nav-icon">⚙</span> Settings
+      </button>
+      <button class="nav-link hidden" data-view="admin" id="nav-admin-link">
+        <span class="nav-icon">⊞</span> Admin Panel
+        <span class="nav-admin-tag">ADMIN</span>
+      </button>
+    </div>
+    <div class="sidebar-footer">
+      <div class="sidebar-avatar" id="sb-avatar">A</div>
+      <div class="sidebar-user-info">
+        <div class="sidebar-user-name" id="sb-name">User</div>
+        <div class="sidebar-user-role" id="sb-role">member</div>
+      </div>
+      <button class="btn-logout" id="do-logout" title="Sign out">⏻</button>
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <div class="main-content">
+    <header class="topbar">
+      <button class="menu-btn" id="menu-btn">☰</button>
+      <div class="topbar-title" id="topbar-title">Dashboard</div>
+      <div class="topbar-right">
+        <div class="sync-pill">
+          <div class="sync-dot" id="sync-dot"></div>
+          <span id="sync-label">ready</span>
+        </div>
+        <button class="btn-install-pwa" id="btn-pwa">⬇ Install</button>
+      </div>
+    </header>
+
+    <div class="view-area">
+
+      <!-- DASHBOARD -->
+      <div class="view active" id="view-dashboard">
+        <div class="score-hero">
+          <div class="score-ring-wrap">
+            <canvas id="canvas-score" width="150" height="150"></canvas>
+            <div class="score-ring-inner">
+              <div class="score-num" id="score-num">0</div>
+              <div class="score-lbl">focus</div>
+            </div>
+          </div>
+          <div class="score-meta">
+            <div class="score-greeting" id="dash-greeting">Good morning</div>
+            <p class="score-insight" id="dash-insight">Start tracking to see your insights.</p>
+            <div class="score-stats">
+              <div>
+                <div class="score-stat-val" id="stat-prod">0m</div>
+                <div class="score-stat-lbl">Productive</div>
+              </div>
+              <div>
+                <div class="score-stat-val" id="stat-dist">0m</div>
+                <div class="score-stat-lbl">Distraction</div>
+              </div>
+              <div>
+                <div class="score-stat-val" id="stat-neut">0m</div>
+                <div class="score-stat-lbl">Neutral</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="g4 mb-2">
+          <div class="stat-card">
+            <div class="stat-label">Focus Score</div>
+            <div class="stat-value" id="sc-score">—</div>
+            <div class="stat-sub">/ 100</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Streak</div>
+            <div class="stat-value" id="sc-streak">0</div>
+            <div class="stat-sub">days</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Today</div>
+            <div class="stat-value" id="sc-today">0h</div>
+            <div class="stat-sub">screen time</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Efficiency</div>
+            <div class="stat-value" id="sc-eff">0%</div>
+            <div class="stat-sub">productive ratio</div>
+          </div>
+        </div>
+
+        <div class="g2 mb-2">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">Weekly Screen Time</div>
+              <div class="card-badge" id="weekly-avg-badge">—</div>
+            </div>
+            <div class="bar-chart" id="weekly-chart"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><div class="card-title">Top Apps Today</div></div>
+            <div id="top-apps"></div>
+          </div>
+        </div>
+
+        <div class="g2">
+          <div class="card">
+            <div class="card-head"><div class="card-title">Insights</div></div>
+            <div id="dash-insights"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><div class="card-title">Content Health</div></div>
+            <div id="content-health"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LIVE TRACKER -->
+      <div class="view" id="view-tracker">
+        <div class="card mb-2">
+          <div style="display:flex;flex-direction:column;align-items:center;gap:20px;padding:16px 0;">
+            <div class="tracker-circle-wrap" id="tracker-circle">
+              <div class="tracker-time" id="tracker-clock">00:00:00</div>
+              <div class="tracker-app-lbl" id="tracker-app-lbl">Not tracking</div>
+            </div>
+            <div style="display:flex;gap:10px;">
+              <button class="btn-primary" id="btn-start-track">▶ Start Session</button>
+              <button class="btn-sm hidden" id="btn-stop-track">⏹ End Session</button>
+            </div>
+          </div>
+        </div>
+        <div class="card mb-2">
+          <div class="card-head">
+            <div class="card-title">Session Log</div>
+            <div class="card-badge" id="session-badge">0:00</div>
+          </div>
+          <table class="tbl">
+            <thead><tr><th>Activity</th><th>Category</th><th>Duration</th><th>Status</th></tr></thead>
+            <tbody id="session-tbody"></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Simulate App Switch</div>
+            <span class="tag tag-gray">Demo Mode</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;" id="sim-chips"></div>
+        </div>
+      </div>
+
+      <!-- APP USAGE -->
+      <div class="view" id="view-apps">
+        <div style="display:flex;gap:8px;margin-bottom:16px;" id="app-filters">
+          <button class="btn-sm active-f" data-filter="all">All</button>
+          <button class="btn-sm" data-filter="productive">Productive</button>
+          <button class="btn-sm" data-filter="distraction">Distraction</button>
+          <button class="btn-sm" data-filter="neutral">Neutral</button>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Application Usage</div>
+            <div class="card-badge" id="apps-total">—</div>
+          </div>
+          <div id="apps-list"></div>
+        </div>
+      </div>
+
+      <!-- WEB ACTIVITY -->
+      <div class="view" id="view-web">
+        <div class="g2">
+          <div class="card">
+            <div class="card-head"><div class="card-title">Web Sessions</div></div>
+            <div id="web-sessions"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">Domain Rules</div>
+              <button class="btn-sm" id="btn-add-domain">+ Add Rule</button>
+            </div>
+            <div id="domain-rules"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CONTENT ANALYSIS -->
+      <div class="view" id="view-content">
+        <div class="card mb-2">
+          <div class="card-head"><div class="card-title">Analyze Video Content</div></div>
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="analyze-input" class="form-input" placeholder="Paste YouTube URL or video title…" style="flex:1;"/>
+            <button class="btn-primary" id="btn-analyze" style="white-space:nowrap;">Analyze</button>
+          </div>
+          <div id="analyze-result" class="analyze-result"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div class="card-title">Content History</div></div>
+          <table class="tbl">
+            <thead><tr><th>Title</th><th>Platform</th><th>Score</th><th>Category</th><th>When</th></tr></thead>
+            <tbody id="content-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- GOALS -->
+      <div class="view" id="view-goals">
+        <div class="g2 mb-2" id="goals-grid"></div>
+        <button class="btn-sm" id="btn-add-goal" style="padding:10px 20px;">+ Add New Goal</button>
+      </div>
+
+      <!-- REPORTS -->
+      <div class="view" id="view-reports">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">
+          <select id="report-period" class="form-select" style="width:auto;background:#1a1a1a;border:1px solid #333;border-radius:7px;padding:9px 14px;color:#ccc;">
+            <option value="today">Today</option>
+            <option value="week" selected>This Week</option>
+            <option value="month">This Month</option>
+          </select>
+          <button class="btn-primary" id="btn-gen-report">Generate Report</button>
+          <button class="btn-sm" id="btn-export-report">Export PDF</button>
+        </div>
+        <div id="report-out"></div>
+      </div>
+
+      <!-- SETTINGS -->
+      <div class="view" id="view-settings">
+        <!-- Account Info -->
+        <div class="settings-section">
+          <div class="settings-section-title">Account</div>
+          <div class="settings-body">
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-label">Display Name</div>
+                <div class="settings-row-sub">How your name appears in the app</div>
+              </div>
+              <div class="form-row">
+                <input type="text" id="set-name" class="form-input" style="width:180px;"/>
+                <button class="btn-sm" id="btn-save-name">Save</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-label">Email</div>
+                <div class="settings-row-sub">Your account email</div>
+              </div>
+              <span class="mono text-sm muted2" id="set-email-display">—</span>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row-label">Primary Goal</div>
+                <div class="settings-row-sub">Affects focus score calculation</div>
+              </div>
+              <select id="set-goal" class="form-select" style="width:190px;background:#111;border:1px solid #2a2a2a;border-radius:7px;padding:9px 12px;color:#ccc;">
+                <option value="studying">📚 Studying</option>
+                <option value="working">💼 Deep Work</option>
+                <option value="creative">🎨 Creative</option>
+                <option value="fitness">🏃 Fitness</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Change Password -->
+        <div class="settings-section">
+          <div class="settings-section-title">Change Password</div>
+          <div class="settings-body" style="padding-top:4px;padding-bottom:16px;">
+            <div style="display:flex;flex-direction:column;gap:14px;padding-top:14px;">
+              <div>
+                <label class="form-label">Current Password</label>
+                <input type="password" id="pw-current" class="form-input" placeholder="Enter current password"/>
+              </div>
+              <div>
+                <label class="form-label">New Password</label>
+                <input type="password" id="pw-new" class="form-input" placeholder="Min. 8 characters"/>
+              </div>
+              <div>
+                <label class="form-label">Confirm New Password</label>
+                <input type="password" id="pw-confirm" class="form-input" placeholder="Re-enter new password"/>
+              </div>
+              <button class="btn-primary" id="btn-change-pw" style="width:fit-content;">Update Password</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Preferences -->
+        <div class="settings-section">
+          <div class="settings-section-title">Tracking Preferences</div>
+          <div class="settings-body">
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-info-title">Track web activity</div>
+                <div class="toggle-info-sub">Monitor visited domains and durations</div>
+              </div>
+              <div class="toggle-switch on" data-key="trackWeb"><div class="toggle-knob"></div></div>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-info-title">Analyze video content</div>
+                <div class="toggle-info-sub">Score YouTube videos against your goals</div>
+              </div>
+              <div class="toggle-switch on" data-key="analyzeVideo"><div class="toggle-knob"></div></div>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-info-title">Auto-start on login</div>
+                <div class="toggle-info-sub">Begin tracking immediately after sign in</div>
+              </div>
+              <div class="toggle-switch" data-key="autoStart"><div class="toggle-knob"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Platform scripts -->
+        <div class="settings-section">
+          <div class="settings-section-title">Platform Tracker Setup</div>
+          <div class="settings-body">
+            <p class="text-sm muted" style="padding:14px 0 10px;">Download companion scripts for OS-level app tracking.</p>
+            <div class="g2" style="padding-bottom:16px;">
+              <div class="settings-row" style="padding:10px 0;">
+                <div><div class="settings-row-label">🪟 Windows</div><div class="settings-row-sub">PowerShell tracker</div></div>
+                <button class="btn-sm" onclick="App.downloadScript('windows')">Download .ps1</button>
+              </div>
+              <div class="settings-row" style="padding:10px 0;">
+                <div><div class="settings-row-label">🍎 macOS</div><div class="settings-row-sub">Shell tracker</div></div>
+                <button class="btn-sm" onclick="App.downloadScript('macos')">Download .sh</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Data -->
+        <div class="settings-section">
+          <div class="settings-section-title">Data Management</div>
+          <div class="settings-body">
+            <div class="settings-row">
+              <div><div class="settings-row-label">Export All Data</div><div class="settings-row-sub">Download JSON backup</div></div>
+              <button class="btn-sm" id="btn-export-data">Export JSON</button>
+            </div>
+            <div class="settings-row">
+              <div><div class="settings-row-label">Delete Account</div><div class="settings-row-sub">Permanently remove your account and data</div></div>
+              <button class="btn-danger-sm" id="btn-delete-account">Delete Account</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ADMIN PANEL -->
+      <div class="view" id="view-admin">
+        <div class="admin-header">
+          <div class="admin-header-icon">⊞</div>
+          <div>
+            <div class="admin-header-title">Admin Control Panel</div>
+            <div class="admin-header-sub">Full user management · Restricted access</div>
+          </div>
+          <button class="btn-sm" id="btn-refresh-admin" style="margin-left:auto;">↻ Refresh</button>
+        </div>
+
+        <div class="g3 mb-2" id="admin-stats"></div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">Registered Users</div>
+            <div class="card-badge" id="admin-user-count">0 users</div>
+          </div>
+          <div style="display:flex;gap:10px;margin-bottom:14px;">
+            <input type="text" id="admin-search" class="form-input" placeholder="Search by name or email…" style="flex:1;"/>
+            <button class="btn-sm" id="btn-export-csv">Export CSV</button>
+          </div>
+          <table class="tbl" id="admin-tbl">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Email</th>
+                <th>Goal</th>
+                <th>Role</th>
+                <th>Password Hash</th>
+                <th>Joined</th>
+                <th>Last Active</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="user-drawer" id="user-drawer">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
+            <div class="card-title">User Details</div>
+            <button class="btn-icon" id="btn-close-drawer">✕</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:16px;margin-bottom:20px;" id="drawer-header"></div>
+          <div class="g3 mb-2" id="drawer-stats"></div>
+          <div class="card-title mb-2" style="font-size:0.75rem;">Session History</div>
+          <table class="tbl">
+            <thead><tr><th>Date</th><th>App</th><th>Category</th><th>Duration</th></tr></thead>
+            <tbody id="drawer-sessions"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div><!-- /view-area -->
+  </div><!-- /main-content -->
+</div><!-- /page-app -->
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+
+<!-- Modal -->
+<div id="modal-backdrop" class="hidden">
+  <div class="modal-box">
+    <button class="modal-close-btn" id="modal-close">✕</button>
+    <div id="modal-content"></div>
+  </div>
+</div>
+
+<style>
+.active-f { background: #fff !important; color: #000 !important; border-color: #fff !important; }
+</style>
+
+<script>
+/* ============================================================
+   FocusLens — Full Application Logic
+   ============================================================ */
+
+// ── Config (pre-configured backend) ──────────────────────────
+const CONFIG = {
+  SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbxYOUR_DEPLOYMENT_ID_HERE/exec',
+  ADMIN_EMAILS: ['admin@focuslens.app', 'demo@focuslens.app'],
+  SYNC_INTERVAL: 30000
+};
+
+// ── Boot guard (prevents double event-binding on re-login) ────
+let _booted = false;
+// ── Canvas animation control ──────────────────────────────────
+let _canvasRunning = false;
+let _canvasAF = null;
+
+// ── Storage keys ──────────────────────────────────────────────
+const KEYS = { DATA: 'fl_data', SESSION: 'fl_sess', PREFS: 'fl_prefs' };
+
+// ── App databases ─────────────────────────────────────────────
+const APP_DB = {
+  'VS Code':     { icon: '💻', cat: 'productive'  },
+  'Chrome':      { icon: '🌐', cat: 'neutral'      },
+  'Notion':      { icon: '📝', cat: 'productive'  },
+  'YouTube':     { icon: '▶',  cat: 'distraction' },
+  'Slack':       { icon: '💬', cat: 'productive'  },
+  'Twitter/X':   { icon: '🐦', cat: 'distraction' },
+  'Spotify':     { icon: '🎵', cat: 'neutral'      },
+  'Figma':       { icon: '🎨', cat: 'productive'  },
+  'Discord':     { icon: '🎮', cat: 'distraction' },
+  'Terminal':    { icon: '⌨',  cat: 'productive'  },
+  'Reddit':      { icon: '👽', cat: 'distraction' },
+  'Zoom':        { icon: '📹', cat: 'productive'  }
+};
+
+const GOAL_INFO = {
+  studying: { name: 'Studying',   emoji: '📚', kw: ['lecture','study','learn','course','tutorial','exam','math','science'] },
+  working:  { name: 'Deep Work',  emoji: '💼', kw: ['productivity','work','business','coding','project','development'] },
+  creative: { name: 'Creative',   emoji: '🎨', kw: ['design','art','music','create','illustration','drawing'] },
+  fitness:  { name: 'Fitness',    emoji: '🏃', kw: ['workout','gym','health','fitness','diet','exercise'] }
+};
+
+// ── State ─────────────────────────────────────────────────────
+let state = {
+  user: null,
+  tracking: false,
+  sessionStart: null,
+  sessionLog: [],
+  currentApp: null,
+  appSwitchTime: null,
+  clockTimer: null,
+  autoTimer: null,
+  syncTimer: null,
+  deferredInstall: null,
+  domainRules: [
+    { host: 'github.com',        cat: 'productive',  icon: '🐙' },
+    { host: 'stackoverflow.com', cat: 'productive',  icon: '💡' },
+    { host: 'docs.google.com',   cat: 'productive',  icon: '📄' },
+    { host: 'youtube.com',       cat: 'neutral',     icon: '▶'  },
+    { host: 'reddit.com',        cat: 'distraction', icon: '👽' },
+    { host: 'twitter.com',       cat: 'distraction', icon: '🐦' },
+    { host: 'netflix.com',       cat: 'distraction', icon: '🎬' },
+    { host: 'wikipedia.org',     cat: 'productive',  icon: '📚' },
+    { host: 'coursera.org',      cat: 'productive',  icon: '🎓' }
+  ]
+};
+
+// ── Data store ────────────────────────────────────────────────
+let D = {
+  users: {},
+  appUsage: {},
+  webActivity: [],
+  contentHistory: [],
+  goals: [],
+  sessions: []
+};
+
+// ── Preferences ───────────────────────────────────────────────
+let PREFS = { trackWeb: true, analyzeVideo: true, autoStart: false };
+
+// ── Persistence ───────────────────────────────────────────────
+function save()     { try { localStorage.setItem(KEYS.DATA, JSON.stringify(D)); } catch(e){} }
+function loadData() { try { const r=localStorage.getItem(KEYS.DATA); if(r) D={...D,...JSON.parse(r)}; } catch(e){} }
+function savePrefs(){ try { localStorage.setItem(KEYS.PREFS, JSON.stringify(PREFS)); } catch(e){} }
+function loadPrefs(){ try { const r=localStorage.getItem(KEYS.PREFS); if(r) PREFS={...PREFS,...JSON.parse(r)}; } catch(e){} }
+
+// ── Password hashing (SHA-256 via SubtleCrypto) ───────────────
+async function hashPw(pw) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('fl2024:' + pw));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
+}
+function maskHash(h) {
+  if (!h || h.length < 10) return '••••••••';
+  return h.slice(0,6) + '••••' + h.slice(-4);
+}
+
+// ── Helpers ───────────────────────────────────────────────────
+function fmtMins(m) {
+  if (!m || m < 1) return '0m';
+  const h = Math.floor(m/60), min = m%60;
+  return h > 0 ? `${h}h ${min}m` : `${min}m`;
+}
+function pad2(n) { return String(n).padStart(2,'0'); }
+function timeAgo(ts) {
+  const s = (Date.now()-ts)/1000;
+  if (s < 60)    return 'just now';
+  if (s < 3600)  return `${Math.floor(s/60)}m ago`;
+  if (s < 86400) return `${Math.floor(s/3600)}h ago`;
+  return `${Math.floor(s/86400)}d ago`;
+}
+function el(id) { return document.getElementById(id); }
+function qs(sel, ctx) { return (ctx||document).querySelector(sel); }
+function qsa(sel, ctx) { return [...(ctx||document).querySelectorAll(sel)]; }
+
+// ── Toast ─────────────────────────────────────────────────────
+function toast(msg, type='info') {
+  const tc = el('toast-container');
+  const div = document.createElement('div');
+  div.className = `toast ${type}`;
+  div.innerHTML = `<span>${type==='success'?'✓':type==='error'?'✕':'·'}</span><span>${msg}</span>`;
+  tc.appendChild(div);
+  setTimeout(() => {
+    div.style.animation = 'slideOutToast 0.3s forwards';
+    setTimeout(() => div.remove(), 300);
+  }, 3200);
+}
+
+// ── Modal ─────────────────────────────────────────────────────
+function openModal(html, onOk, okId) {
+  el('modal-content').innerHTML = html;
+  el('modal-backdrop').classList.remove('hidden');
+  if (onOk && okId) {
+    setTimeout(() => {
+      const btn = el(okId);
+      if (btn) btn.onclick = onOk;
+    }, 30);
+  }
+}
+function closeModal() {
+  el('modal-backdrop').classList.add('hidden');
+  el('modal-content').innerHTML = '';
+}
+
+// ── Seed demo data ────────────────────────────────────────────
+async function seedDemo() {
+  if (D.users['demo@focuslens.app']) return;
+  const demoHash  = await hashPw('demo123');
+  const adminHash = await hashPw('admin123');
+  D.users['demo@focuslens.app'] = {
+    email:'demo@focuslens.app', name:'Alex Demo', goal:'studying',
+    hash:demoHash, role:'admin', createdAt:Date.now()-86400000*14, lastActive:Date.now()-3600000
+  };
+  D.users['admin@focuslens.app'] = {
+    email:'admin@focuslens.app', name:'Admin User', goal:'working',
+    hash:adminHash, role:'admin', createdAt:Date.now()-86400000*30, lastActive:Date.now()-7200000
+  };
+  D.users['jane@example.com'] = {
+    email:'jane@example.com', name:'Jane Smith', goal:'working',
+    hash: await hashPw('jane123'), role:'member', createdAt:Date.now()-86400000*5, lastActive:Date.now()-86400000
+  };
+  // Generate week of app usage
+  const apps = Object.keys(APP_DB);
+  apps.forEach(app => {
+    D.appUsage[app] = [];
+    const mx = APP_DB[app].cat==='productive'?150:APP_DB[app].cat==='distraction'?70:50;
+    for (let d=0; d<7; d++) {
+      const dt = new Date(); dt.setDate(dt.getDate()-d);
+      D.appUsage[app].push({ date:dt.toDateString(), mins:Math.floor(Math.random()*mx) });
+    }
+  });
+  D.webActivity = [
+    {host:'github.com',    title:'focuslens/main',         duration:45, cat:'productive', time:Date.now()-3600000},
+    {host:'stackoverflow.com', title:'Intersection Observer',duration:12,cat:'productive',time:Date.now()-7200000},
+    {host:'youtube.com',   title:'Lo-fi coding music',     duration:60, cat:'neutral',    time:Date.now()-5400000},
+    {host:'reddit.com',    title:'r/programming',          duration:25, cat:'distraction',time:Date.now()-9000000}
+  ];
+  D.contentHistory = [
+    {title:'MIT Linear Algebra Lecture 12',     platform:'YouTube', score:90, cat:'productive', time:Date.now()-3600000},
+    {title:'React 19 Features Explained',       platform:'YouTube', score:84, cat:'productive', time:Date.now()-86400000},
+    {title:'Top 10 Fails Compilation',          platform:'YouTube', score:6,  cat:'distraction',time:Date.now()-172800000}
+  ];
+  D.goals = [
+    {id:'g1', type:'studying', name:'Pass Linear Algebra', target:120, progress:68},
+    {id:'g2', type:'working',  name:'Ship MVP Feature',    target:90,  progress:82}
+  ];
+  D.sessions = [
+    {userId:'demo@focuslens.app', date:new Date().toDateString(), app:'VS Code', cat:'productive', mins:45},
+    {userId:'demo@focuslens.app', date:new Date().toDateString(), app:'Chrome',  cat:'neutral',    mins:20},
+    {userId:'jane@example.com',   date:new Date().toDateString(), app:'Figma',   cat:'productive', mins:90}
+  ];
+  save();
+}
+
+// ── Auth ──────────────────────────────────────────────────────
+function bindAuth() {
+  // Tab switching
+  el('tab-signin-btn').onclick = () => switchAuthTab('signin');
+  el('tab-register-btn').onclick = () => switchAuthTab('register');
+
+  el('do-signin').onclick   = doSignIn;
+  el('do-register').onclick = doRegister;
+  el('fill-demo').onclick   = () => {
+    el('signin-email').value = 'demo@focuslens.app';
+    el('signin-pass').value  = 'demo123';
+    doSignIn();
+  };
+  el('do-logout').onclick = doLogout;
+
+  // Enter key on sign-in
+  el('signin-pass').addEventListener('keydown', e => { if(e.key==='Enter') doSignIn(); });
+  el('signin-email').addEventListener('keydown', e => { if(e.key==='Enter') el('signin-pass').focus(); });
+}
+
+function switchAuthTab(tab) {
+  qsa('.auth-tab').forEach(b => b.classList.remove('active'));
+  qsa('.auth-form').forEach(f => f.classList.remove('active'));
+  el(`tab-${tab}-btn`).classList.add('active');
+  el(`form-${tab}`).classList.add('active');
+}
+
+async function doSignIn() {
+  const email = el('signin-email').value.trim().toLowerCase();
+  const pass  = el('signin-pass').value;
+  const errEl = el('signin-error');
+  errEl.classList.remove('show');
+
+  if (!email || !pass) { errEl.textContent='Enter email and password.'; errEl.classList.add('show'); return; }
+  const user = D.users[email];
+  if (!user) { errEl.textContent='No account found with that email.'; errEl.classList.add('show'); return; }
+  const hash = await hashPw(pass);
+  if (hash !== user.hash) { errEl.textContent='Incorrect password.'; errEl.classList.add('show'); return; }
+
+  user.lastActive = Date.now();
+  save();
+  sessionStorage.setItem(KEYS.SESSION, JSON.stringify(user));
+  state.user = user;
+  bootApp();
+  toast(`Welcome back, ${user.name.split(' ')[0]}! ✦`, 'success');
+}
+
+async function doRegister() {
+  const name  = el('reg-name').value.trim();
+  const email = el('reg-email').value.trim().toLowerCase();
+  const pass  = el('reg-pass').value;
+  const goal  = el('reg-goal').value;
+  const errEl = el('register-error');
+  errEl.classList.remove('show');
+
+  if (!name)  { errEl.textContent='Enter your name.'; errEl.classList.add('show'); return; }
+  if (!email || !/\S+@\S+\.\S+/.test(email)) { errEl.textContent='Enter a valid email.'; errEl.classList.add('show'); return; }
+  if (pass.length < 8) { errEl.textContent='Password must be at least 8 characters.'; errEl.classList.add('show'); return; }
+  if (D.users[email])  { errEl.textContent='An account with that email already exists.'; errEl.classList.add('show'); return; }
+
+  const hash = await hashPw(pass);
+  const user = {
+    email, name, goal, hash,
+    role: CONFIG.ADMIN_EMAILS.includes(email) ? 'admin' : 'member',
+    createdAt: Date.now(),
+    lastActive: Date.now()
+  };
+  D.users[email] = user;
+  save();
+  sessionStorage.setItem(KEYS.SESSION, JSON.stringify(user));
+  state.user = user;
+  bootApp();
+  toast(`Account created! Welcome, ${name.split(' ')[0]} 🎉`, 'success');
+}
+
+function doLogout() {
+  if (state.tracking) stopTracking();
+  clearInterval(state.syncTimer);
+  sessionStorage.removeItem(KEYS.SESSION);
+  state.user = null;
+  _booted = false; // Allow re-setup on next login
+  el('page-app').classList.remove('active');
+  el('page-auth').classList.add('active');
+  // Restart auth canvas animation
+  _canvasRunning = true;
+  setupCanvas();
+  toast('Signed out', 'info');
+}
+
+// ── Boot app ──────────────────────────────────────────────────
+function bootApp() {
+  el('page-auth').classList.remove('active');
+  el('page-app').classList.add('active');
+
+  // Stop auth canvas animation to free CPU
+  _canvasRunning = false;
+  if (_canvasAF) { cancelAnimationFrame(_canvasAF); _canvasAF = null; }
+
+  // Populate sidebar
+  const u = state.user;
+  el('sb-avatar').textContent = (u.name||'U')[0].toUpperCase();
+  el('sb-name').textContent   = u.name.split(' ')[0];
+  el('sb-role').textContent   = u.role || 'member';
+  if (u.role === 'admin') el('nav-admin-link').classList.remove('hidden');
+  else el('nav-admin-link').classList.add('hidden');
+
+  // Settings prefill
+  el('set-name').value = u.name;
+  el('set-email-display').textContent = u.email;
+  el('set-goal').value = u.goal;
+
+  // Update toggles from prefs
+  qsa('.toggle-switch[data-key]').forEach(t => {
+    const k = t.dataset.key;
+    if (PREFS[k]) t.classList.add('on'); else t.classList.remove('on');
+  });
+
+  // Setup everything (guard prevents double-binding on re-login)
+  if (!_booted) {
+    setupNav();
+    setupTracker();
+    setupAppsFilter();
+    setupWebView();
+    setupContentAnalysis();
+    setupGoalsView();
+    setupSettings();
+    setupAdminPanel();
+    setupReports();
+    _booted = true;
+  }
+
+  // Re-render views for the newly logged-in user
+  renderDashboard();
+  renderGoals();
+  renderWebView();
+  renderContentHistory();
+
+  // Start sync timer (clear any previous one first)
+  clearInterval(state.syncTimer);
+  state.syncTimer = setInterval(syncCloud, CONFIG.SYNC_INTERVAL);
+  if (PREFS.autoStart) startTracking();
+}
+
+// ── Navigation ────────────────────────────────────────────────
+function setupNav() {
+  qsa('.nav-link').forEach(btn => {
+    btn.onclick = () => {
+      qsa('.nav-link').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const view = btn.dataset.view;
+      qsa('.view').forEach(v => v.classList.remove('active'));
+      el(`view-${view}`)?.classList.add('active');
+      const titles = {
+        dashboard:'Dashboard', tracker:'Live Tracker', apps:'App Usage',
+        web:'Web Activity', content:'Content Analysis', goals:'Goals',
+        reports:'Reports', settings:'Settings', admin:'Admin Panel'
+      };
+      el('topbar-title').textContent = titles[view] || view;
+      if (view === 'dashboard') renderDashboard();
+      if (view === 'apps')      renderAppsView('all');
+      if (view === 'web')       renderWebView();
+      if (view === 'content')   renderContentHistory();
+      if (view === 'goals')     renderGoals();
+      if (view === 'reports')   renderReports();
+      if (view === 'admin')     renderAdminPanel();
+      // Close mobile sidebar
+      el('sidebar').classList.remove('open');
+    };
+  });
+
+  el('menu-btn').onclick = () => el('sidebar').classList.toggle('open');
+  document.addEventListener('click', e => {
+    if (!el('sidebar').contains(e.target) && !el('menu-btn').contains(e.target)) {
+      el('sidebar').classList.remove('open');
+    }
+  });
+}
+
+// ── Dashboard ─────────────────────────────────────────────────
+function getTodayStats() {
+  const today = new Date().toDateString();
+  let prod=0, dist=0, neut=0;
+  Object.entries(D.appUsage).forEach(([app, usage]) => {
+    const e = usage.find(u => u.date===today);
+    if (!e) return;
+    const cat = APP_DB[app]?.cat;
+    if (cat==='productive') prod += e.mins;
+    else if (cat==='distraction') dist += e.mins;
+    else neut += e.mins;
+  });
+  // Add web activity
+  D.webActivity.forEach(w => {
+    if (new Date(w.time).toDateString() !== today) return;
+    if (w.cat==='productive') prod += Math.floor(w.duration/2);
+    else if (w.cat==='distraction') dist += Math.floor(w.duration/2);
+  });
+  return { prod, dist, neut, total: prod+dist+neut };
+}
+
+function calcScore(s) {
+  if (!s.total) return 65;
+  return Math.max(0, Math.min(100, Math.round((s.prod/s.total)*100 - (s.dist/s.total)*20)));
+}
+
+function renderDashboard() {
+  const s     = getTodayStats();
+  const score = calcScore(s);
+  const hr    = new Date().getHours();
+  const greet = hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
+  const goal  = GOAL_INFO[state.user.goal]?.name || state.user.goal;
+
+  el('dash-greeting').textContent = `${greet}, ${state.user.name.split(' ')[0]}`;
+  el('dash-insight').textContent  = score>=75
+    ? `Excellent focus today. ${fmtMins(s.prod)} logged on ${goal}-aligned work.`
+    : score>=50
+    ? `Good progress — ${fmtMins(s.prod)} productive, ${fmtMins(s.dist)} on distractions. Stay focused.`
+    : `Challenging day. Start with a 25-minute focused block for ${goal}. ${fmtMins(s.prod)} so far.`;
+
+  animNum('score-num', score);
+  drawScoreRing(score);
+
+  el('stat-prod').textContent = fmtMins(s.prod);
+  el('stat-dist').textContent = fmtMins(s.dist);
+  el('stat-neut').textContent = fmtMins(s.neut);
+  el('sc-score').textContent  = score;
+  el('sc-today').textContent  = fmtMins(s.total);
+  el('sc-eff').textContent    = s.total ? Math.round(s.prod/s.total*100)+'%' : '0%';
+
+  // Streak
+  let streak=0;
+  for(let d=0;d<30;d++){
+    const dt=new Date();dt.setDate(dt.getDate()-d);
+    const ok=Object.values(D.appUsage).some(u=>u.find(x=>x.date===dt.toDateString()&&x.mins>10));
+    if(ok)streak++;else if(d>0)break;
+  }
+  el('sc-streak').textContent = streak;
+
+  renderWeeklyChart();
+  renderTopApps();
+  renderInsights(score, s);
+  renderContentHealthBars();
+}
+
+function drawScoreRing(score) {
+  const c = el('canvas-score');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const cx=75, cy=75, r=60, lw=7;
+  ctx.clearRect(0,0,150,150);
+  // Track
+  ctx.beginPath(); ctx.arc(cx,cy,r,-Math.PI/2,Math.PI*1.5);
+  ctx.strokeStyle='rgba(255,255,255,0.08)'; ctx.lineWidth=lw; ctx.lineCap='round'; ctx.stroke();
+  // Fill
+  if (score > 0) {
+    const end = -Math.PI/2 + Math.PI*2*(score/100);
+    ctx.beginPath(); ctx.arc(cx,cy,r,-Math.PI/2,end);
+    const color = score>=70?'rgba(34,197,94,0.9)':score>=50?'rgba(255,255,255,0.9)':'rgba(239,68,68,0.9)';
+    ctx.strokeStyle=color; ctx.lineWidth=lw; ctx.lineCap='round';
+    ctx.shadowColor=color; ctx.shadowBlur=12;
+    ctx.stroke(); ctx.shadowBlur=0;
+  }
+}
+
+function animNum(id, target) {
+  const node = el(id); if(!node) return;
+  let cur=0; const step=Math.ceil(target/40);
+  const t=setInterval(()=>{cur=Math.min(cur+step,target);node.textContent=cur;if(cur>=target)clearInterval(t);},18);
+}
+
+function renderWeeklyChart() {
+  const days=['S','M','T','W','T','F','S'];
+  const now=new Date(), data=[];
+  for(let d=6;d>=0;d--){
+    const dt=new Date(now); dt.setDate(dt.getDate()-d);
+    let mins=0;
+    Object.values(D.appUsage).forEach(u=>{const e=u.find(x=>x.date===dt.toDateString());if(e)mins+=e.mins;});
+    data.push({label:days[dt.getDay()],mins,today:d===0});
+  }
+  const max=Math.max(...data.map(d=>d.mins),1);
+  const avg=Math.round(data.reduce((s,d)=>s+d.mins,0)/7);
+  el('weekly-avg-badge').textContent=`Avg ${fmtMins(avg)}`;
+  el('weekly-chart').innerHTML=data.map(d=>`
+    <div class="bar-col">
+      <div class="bar ${d.today?'today':''}" style="height:${Math.max(Math.round((d.mins/max)*80),2)}px;opacity:${d.today?1:0.4}"></div>
+      <span class="bar-day-lbl">${d.label}</span>
+    </div>`).join('');
+}
+
+function renderTopApps() {
+  const today=new Date().toDateString();
+  const apps=Object.entries(D.appUsage)
+    .map(([app,u])=>({app,mins:(u.find(x=>x.date===today)||{mins:0}).mins}))
+    .filter(a=>a.mins>0).sort((a,b)=>b.mins-a.mins).slice(0,5);
+  const max=apps[0]?.mins||1;
+  el('top-apps').innerHTML=apps.map(a=>{
+    const i=APP_DB[a.app]||{icon:'📱',cat:'neutral'};
+    const pct=Math.round(a.mins/max*100);
+    const tc=i.cat==='productive'?'tag-green':i.cat==='distraction'?'tag-red':'tag-gray';
+    return `<div class="usage-row">
+      <span class="usage-icon">${i.icon}</span>
+      <div class="usage-name">${a.app}<div class="usage-bar-track"><div class="usage-bar-fill" style="width:${pct}%"></div></div></div>
+      <span class="usage-time">${fmtMins(a.mins)}</span>
+      <span class="tag ${tc}">${i.cat}</span>
+    </div>`;
+  }).join('')||'<p class="text-sm muted" style="padding:10px 0">No data yet. Start a tracking session.</p>';
+}
+
+function renderInsights(score, s) {
+  const items=[];
+  if(s.dist>60) items.push(`${fmtMins(s.dist)} spent on distractions. Block them during peak hours.`);
+  if(s.prod>100) items.push(`${fmtMins(s.prod)} of deep work logged — above your daily average.`);
+  if(score>=70)  items.push('Your peak focus hours are 9–11 AM and 3–5 PM. Schedule deep work there.');
+  items.push('Try the Pomodoro technique: 25 min focus, 5 min break, repeated 4 times.');
+  el('dash-insights').innerHTML=items.slice(0,4).map(t=>
+    `<div class="insight-row"><div class="insight-dot"></div><div class="insight-text">${t}</div></div>`
+  ).join('');
+}
+
+function renderContentHealthBars() {
+  const bars=[
+    {label:'Educational',pct:72},{label:'Entertainment',pct:24},
+    {label:'News / Info', pct:18},{label:'Goal-Aligned', pct:65}
+  ];
+  el('content-health').innerHTML=bars.map(b=>`
+    <div style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+        <span class="text-sm muted2">${b.label}</span>
+        <span class="text-sm mono muted2">${b.pct}%</span>
+      </div>
+      <div class="prog-track"><div class="prog-fill" style="width:${b.pct}%"></div></div>
+    </div>`).join('');
+}
+
+// ── Tracker ───────────────────────────────────────────────────
+function setupTracker() {
+  el('btn-start-track').onclick = startTracking;
+  el('btn-stop-track').onclick  = stopTracking;
+  // Sim chips
+  el('sim-chips').innerHTML = Object.entries(APP_DB).map(([app,i])=>
+    `<button class="sim-chip" data-app="${app}">${i.icon} ${app}</button>`
+  ).join('');
+  el('sim-chips').querySelectorAll('.sim-chip').forEach(btn=>{
+    btn.onclick=()=>{
+      if(!state.tracking){toast('Start a session first','info');return;}
+      el('sim-chips').querySelectorAll('.sim-chip').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      switchApp(btn.dataset.app);
+    };
+  });
+}
+
+function startTracking() {
+  state.tracking=true; state.sessionStart=Date.now(); state.sessionLog=[];
+  el('tracker-circle').classList.add('running');
+  el('btn-start-track').classList.add('hidden');
+  el('btn-stop-track').classList.remove('hidden');
+  state.clockTimer=setInterval(tickClock,1000);
+  autoSimulate();
+  toast('Tracking started','success');
+}
+
+function stopTracking() {
+  state.tracking=false;
+  clearInterval(state.clockTimer); clearInterval(state.autoTimer);
+  el('tracker-circle').classList.remove('running');
+  el('btn-start-track').classList.remove('hidden');
+  el('btn-stop-track').classList.add('hidden');
+  el('sim-chips').querySelectorAll('.sim-chip').forEach(b=>b.classList.remove('active'));
+  if(state.sessionLog.length) { commitSession(); toast('Session saved','success'); }
+}
+
+function tickClock() {
+  if(!state.sessionStart)return;
+  const e=Math.floor((Date.now()-state.sessionStart)/1000);
+  el('tracker-clock').textContent=`${pad2(Math.floor(e/3600))}:${pad2(Math.floor(e%3600/60))}:${pad2(e%60)}`;
+  el('session-badge').textContent=`${pad2(Math.floor(e/60))}:${pad2(e%60)}`;
+}
+
+function switchApp(app) {
+  const now=Date.now();
+  if(state.currentApp && state.appSwitchTime){
+    const mins=Math.max(1,Math.round((now-state.appSwitchTime)/60000));
+    state.sessionLog.push({app:state.currentApp,cat:APP_DB[state.currentApp]?.cat||'neutral',mins,time:now});
+    renderSessionLog();
+  }
+  state.currentApp=app; state.appSwitchTime=now;
+  el('tracker-app-lbl').textContent=`Active: ${app}`;
+}
+
+function renderSessionLog() {
+  el('session-tbody').innerHTML=state.sessionLog.slice(-8).reverse().map(e=>{
+    const tc=e.cat==='productive'?'tag-green':e.cat==='distraction'?'tag-red':'tag-gray';
+    return `<tr>
+      <td>${APP_DB[e.app]?.icon||'📱'} ${e.app}</td>
+      <td><span class="tag ${tc}">${e.cat}</span></td>
+      <td class="mono">${e.mins}m</td>
+      <td>${e.cat==='productive'?'✓':e.cat==='distraction'?'⚠':'—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+function commitSession() {
+  const today=new Date().toDateString();
+  state.sessionLog.forEach(e=>{
+    if(!D.appUsage[e.app]) D.appUsage[e.app]=[];
+    const ex=D.appUsage[e.app].find(u=>u.date===today);
+    if(ex) ex.mins+=e.mins; else D.appUsage[e.app].push({date:today,mins:e.mins});
+    D.sessions.push({userId:state.user.email,date:today,app:e.app,cat:e.cat,mins:e.mins});
+  });
+  save();
+}
+
+function autoSimulate() {
+  const apps=Object.keys(APP_DB); let i=0;
+  switchApp(apps[i]);
+  state.autoTimer=setInterval(()=>{ if(!state.tracking)return; i=(i+1)%apps.length; switchApp(apps[i]); },9000);
+}
+
+// ── Apps View ─────────────────────────────────────────────────
+function setupAppsFilter() {
+  el('app-filters').querySelectorAll('[data-filter]').forEach(btn=>{
+    btn.onclick=()=>{
+      el('app-filters').querySelectorAll('[data-filter]').forEach(b=>b.classList.remove('active-f'));
+      btn.classList.add('active-f');
+      renderAppsView(btn.dataset.filter);
+    };
+  });
+}
+
+function renderAppsView(filter='all') {
+  const today=new Date().toDateString();
+  const apps=Object.entries(D.appUsage)
+    .map(([app,u])=>({app,mins:(u.find(x=>x.date===today)||{mins:0}).mins,cat:APP_DB[app]?.cat||'neutral',info:APP_DB[app]}))
+    .filter(a=>a.mins>0 && (filter==='all'||a.cat===filter))
+    .sort((a,b)=>b.mins-a.mins);
+  const total=apps.reduce((s,a)=>s+a.mins,0);
+  el('apps-total').textContent=fmtMins(total);
+  const max=apps[0]?.mins||1;
+  el('apps-list').innerHTML=apps.map(a=>{
+    const tc=a.cat==='productive'?'tag-green':a.cat==='distraction'?'tag-red':'tag-gray';
+    return `<div class="usage-row">
+      <span class="usage-icon">${a.info?.icon||'📱'}</span>
+      <div class="usage-name">${a.app}<div class="usage-bar-track"><div class="usage-bar-fill" style="width:${Math.round(a.mins/max*100)}%"></div></div></div>
+      <span class="usage-time">${fmtMins(a.mins)}</span>
+      <span class="tag ${tc}">${a.cat}</span>
+    </div>`;
+  }).join('')||'<p class="text-sm muted" style="padding:10px 0">No data for this filter today.</p>';
+}
+
+// ── Web View ──────────────────────────────────────────────────
+function setupWebView() {
+  el('btn-add-domain').onclick=()=>{
+    openModal(`
+      <div class="modal-title">Add Domain Rule</div>
+      <div class="modal-sub">Categorize a website for tracking</div>
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div><label class="form-label">Domain (e.g. example.com)</label><input id="m-host" class="form-input" placeholder="example.com"/></div>
+        <div><label class="form-label">Category</label>
+          <select id="m-cat" class="form-select">
+            <option value="productive">Productive</option>
+            <option value="distraction">Distraction</option>
+            <option value="neutral">Neutral</option>
+          </select>
+        </div>
+        <button class="btn-primary" id="m-save-ok">Add Rule</button>
+      </div>`,
+      ()=>{
+        const host=el('m-host').value.trim(), cat=el('m-cat').value;
+        if(!host){toast('Enter a domain','error');return;}
+        state.domainRules.push({host,cat,icon:'🌐'});
+        closeModal(); renderWebView();
+        toast(`Rule added for ${host}`,'success');
+      },'m-save-ok');
+  };
+  renderWebView();
+}
+
+function renderWebView() {
+  el('web-sessions').innerHTML=D.webActivity.map(w=>{
+    const r=state.domainRules.find(x=>x.host===w.host);
+    const tc=w.cat==='productive'?'tag-green':w.cat==='distraction'?'tag-red':'tag-gray';
+    return `<div class="usage-row">
+      <span class="usage-icon">${r?.icon||'🌐'}</span>
+      <div class="usage-name">${w.title||w.host}<div style="font-size:0.7rem;color:#555">${w.host}</div></div>
+      <span class="usage-time">${fmtMins(w.duration)}</span>
+      <span class="tag ${tc}">${w.cat}</span>
+    </div>`;
+  }).join('')||'<p class="text-sm muted">No web activity logged.</p>';
+
+  el('domain-rules').innerHTML=state.domainRules.map((r,i)=>`
+    <div class="usage-row">
+      <span class="usage-icon">${r.icon||'🌐'}</span>
+      <div class="usage-name">${r.host}</div>
+      <span class="tag ${r.cat==='productive'?'tag-green':r.cat==='distraction'?'tag-red':'tag-gray'}">${r.cat}</span>
+      <button class="btn-icon red" onclick="App.removeDomain(${i})">✕</button>
+    </div>`).join('');
+}
+
+// ── Content Analysis ──────────────────────────────────────────
+function setupContentAnalysis() {
+  el('btn-analyze').onclick=doAnalyze;
+  el('analyze-input').onkeydown=e=>{if(e.key==='Enter')doAnalyze();};
+  renderContentHistory();
+}
+
+function doAnalyze() {
+  const input=el('analyze-input').value.trim();
+  if(!input){toast('Enter a URL or title','info');return;}
+  el('btn-analyze').textContent='…'; el('btn-analyze').disabled=true;
+  setTimeout(()=>{
+    const r=classifyContent(input);
+    const res=el('analyze-result');
+    res.className=`analyze-result show ${r.cat}`;
+    res.innerHTML=`
+      <div style="font-weight:600;margin-bottom:8px">${r.title}</div>
+      <div class="text-sm muted2" style="line-height:1.7">
+        <b>Platform:</b> ${r.platform} &nbsp;|&nbsp; <b>Category:</b> ${r.category}<br>
+        <b>Matched keywords:</b> ${r.keywords.join(', ')||'none'}<br>
+        <b>Goal:</b> ${r.goalNote}
+      </div>
+      <div class="analyze-score-row">
+        <span class="analyze-score-lbl">Productivity Score</span>
+        <div class="prog-track" style="flex:1">
+          <div class="prog-fill ${r.score>=60?'green':r.score>=40?'':'red'}" style="width:${r.score}%"></div>
+        </div>
+        <span class="analyze-score-val mono">${r.score}/100</span>
+      </div>`;
+    D.contentHistory.unshift({title:r.title,platform:r.platform,score:r.score,cat:r.cat,time:Date.now()});
+    save(); renderContentHistory();
+    el('btn-analyze').textContent='Analyze'; el('btn-analyze').disabled=false;
+    el('analyze-input').value='';
+  },800);
+}
+
+function classifyContent(input) {
+  const lc=input.toLowerCase();
+  const prodKw=['tutorial','learn','course','lecture','how to','coding','study','science','math','history','documentary','explained','developer','research','productivity'];
+  const distKw=['funny','prank','meme','fails','compilation','reaction','gaming','vlog','mukbang','drama','celebrity','roast','top 10','satisfying'];
+  let ps=0,ds=0;
+  prodKw.forEach(k=>{if(lc.includes(k))ps+=12;});
+  distKw.forEach(k=>{if(lc.includes(k))ds+=12;});
+  (GOAL_INFO[state.user.goal]?.kw||[]).forEach(k=>{if(lc.includes(k))ps+=14;});
+  const score=Math.min(100,Math.max(0,50+ps-ds));
+  const cat=score>=60?'productive':score>=40?'neutral':'distraction';
+  const gName=GOAL_INFO[state.user.goal]?.name||state.user.goal;
+  return {
+    title:input.length>65?input.slice(0,62)+'…':input,
+    score,cat,
+    platform:input.includes('youtu')?'YouTube':'Web',
+    category:score>=60?'Educational / Learning':score>=40?'Informational':'Entertainment',
+    keywords:[...prodKw,...distKw].filter(k=>lc.includes(k)).slice(0,5),
+    goalNote:score>=60?`✓ Aligns with ${gName}`:score>=40?`~ Partially aligned with ${gName}`:`✗ Not aligned with ${gName}`
+  };
+}
+
+function renderContentHistory() {
+  el('content-tbody').innerHTML=D.contentHistory.slice(0,10).map(c=>{
+    const sc=c.score>=60?'tag-green':c.score>=40?'tag-yellow':'tag-red';
+    const cc=c.cat==='productive'?'tag-green':c.cat==='distraction'?'tag-red':'tag-gray';
+    return `<tr>
+      <td>${c.title}</td>
+      <td class="mono" style="font-size:0.72rem">${c.platform}</td>
+      <td><span class="tag ${sc}">${c.score}</span></td>
+      <td><span class="tag ${cc}">${c.cat}</span></td>
+      <td class="muted text-sm">${timeAgo(c.time)}</td>
+    </tr>`;
+  }).join('')||'<tr><td colspan="5" class="muted text-sm">No content analyzed yet.</td></tr>';
+}
+
+// ── Goals ─────────────────────────────────────────────────────
+function setupGoalsView() {
+  el('btn-add-goal').onclick=()=>{
+    openModal(`
+      <div class="modal-title">New Goal</div>
+      <div class="modal-sub">Define what you're working towards</div>
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div><label class="form-label">Goal Name</label><input id="mg-name" class="form-input" placeholder="e.g. Learn Python"/></div>
+        <div><label class="form-label">Type</label>
+          <select id="mg-type" class="form-select">
+            ${Object.entries(GOAL_INFO).map(([k,v])=>`<option value="${k}">${v.emoji} ${v.name}</option>`).join('')}
+          </select>
+        </div>
+        <div><label class="form-label">Daily Target (minutes)</label><input type="number" id="mg-target" class="form-input" value="90"/></div>
+        <button class="btn-primary" id="mg-ok">Create Goal →</button>
+      </div>`,
+      ()=>{
+        const name=el('mg-name').value.trim(), type=el('mg-type').value, target=parseInt(el('mg-target').value)||90;
+        if(!name){toast('Enter a goal name','error');return;}
+        D.goals.push({id:'g'+Date.now(),type,name,target,progress:0});
+        save(); closeModal(); renderGoals();
+        toast('Goal created!','success');
+      },'mg-ok');
+  };
+  renderGoals();
+}
+
+function renderGoals() {
+  el('goals-grid').innerHTML=D.goals.map(g=>{
+    const info=GOAL_INFO[g.type]||{emoji:'🎯',name:g.type};
+    const pc=g.progress>=70?'prog-fill green':g.progress>=40?'prog-fill':'prog-fill red';
+    return `<div class="goal-card">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <span style="font-size:1.4rem">${info.emoji}</span>
+        <div style="flex:1">
+          <div style="font-weight:600;color:#ddd">${g.name}</div>
+          <div class="text-sm muted">${info.name} · ${g.target}m/day</div>
+        </div>
+        <button class="btn-icon red" onclick="App.deleteGoal('${g.id}')">✕</button>
+      </div>
+      <div class="prog-track"><div class="${pc}" style="width:${g.progress}%"></div></div>
+      <div style="display:flex;justify-content:space-between;margin-top:6px">
+        <span class="text-sm muted">${g.progress}% complete</span>
+        <span class="mono text-sm muted">${Math.round(g.target*g.progress/100)}/${g.target}m</span>
+      </div>
+    </div>`;
+  }).join('')||'<div class="card" style="grid-column:1/-1"><p class="text-sm muted">No goals yet. Add one above.</p></div>';
+}
+
+// ── Reports ───────────────────────────────────────────────────
+function setupReports() {
+  el('btn-gen-report').onclick = renderReports;
+  el('report-period').onchange = renderReports; // Auto-render when period changes
+  el('btn-export-report').onclick = () => {
+    // Generate printable report in a new window
+    const period = el('report-period').value;
+    const pl = period === 'today' ? 'Today' : period === 'week' ? 'This Week' : 'This Month';
+    const s = getTodayStats();
+    const score = calcScore(s);
+    const win = window.open('', '_blank');
+    win.document.write(`<!DOCTYPE html><html><head><title>FocusLens Report — ${pl}</title>
+      <style>body{font-family:sans-serif;padding:40px;background:#fff;color:#111}
+      h1{font-size:1.5rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:8px}
+      .score{font-size:3rem;font-weight:700}</style></head><body>
+      <h1>FocusLens Report — ${pl}</h1>
+      <p>User: ${state.user.name} (${state.user.email})</p>
+      <p>Generated: ${new Date().toLocaleString()}</p>
+      <div class='score'>${score}/100</div><p>Focus Score</p>
+      <table><tr><th>Metric</th><th>Value</th></tr>
+      <tr><td>Productive Time</td><td>${fmtMins(s.prod)}</td></tr>
+      <tr><td>Distraction Time</td><td>${fmtMins(s.dist)}</td></tr>
+      <tr><td>Total Screen Time</td><td>${fmtMins(s.total)}</td></tr>
+      <tr><td>Efficiency</td><td>${s.total ? Math.round(s.prod/s.total*100) : 0}%</td></tr>
+      </table></body></html>`);
+    win.document.close();
+    setTimeout(() => win.print(), 500);
+    toast('Report opened for printing', 'success');
+  };
+}
+
+function renderReports() {
+  if (!state.user) return;
+  const s = getTodayStats(), score = calcScore(s);
+  const period = el('report-period').value;
+  const pl = period === 'today' ? 'Today' : period === 'week' ? 'This Week' : 'This Month';
+
+  // Get period-aware stats from sessions
+  const cutoffDays = period === 'today' ? 0 : period === 'week' ? 7 : 30;
+  const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - cutoffDays); cutoff.setHours(0,0,0,0);
+  const periodSessions = D.sessions.filter(s => {
+    const sd = new Date(s.date); return sd >= cutoff && s.userId === state.user.email;
+  });
+  const pProd = periodSessions.filter(s => s.cat === 'productive').reduce((t, s) => t + s.mins, 0);
+  const pDist = periodSessions.filter(s => s.cat === 'distraction').reduce((t, s) => t + s.mins, 0);
+  const pTotal = periodSessions.reduce((t, s) => t + s.mins, 0);
+  const pScore = pTotal > 0 ? Math.max(0, Math.min(100, Math.round((pProd/pTotal)*100 - (pDist/pTotal)*20))) : score;
+  const pEff = pTotal > 0 ? Math.round(pProd / pTotal * 100) : (s.total ? Math.round(s.prod/s.total*100) : 0);
+
+  const metrics = [
+    { label: 'Focus Score', value: pScore, sub: '/ 100',        cls: pScore>=70?'tag-green':pScore>=50?'tag-yellow':'tag-red' },
+    { label: 'Productive',  value: fmtMins(pTotal>0?pProd:s.prod),  sub: pl,    cls: 'tag-green' },
+    { label: 'Distraction', value: fmtMins(pTotal>0?pDist:s.dist),  sub: pl,    cls: 'tag-red'   },
+    { label: 'Efficiency',  value: pEff + '%',                   sub: 'ratio',  cls: 'tag-gray'  }
+  ];
+
+  el('report-out').innerHTML = `
+    <div class="report-metric-grid">
+      ${metrics.map(m => `
+        <div class="stat-card">
+          <div class="stat-label">${m.label}</div>
+          <div class="stat-value">${m.value}</div>
+          <div class="stat-sub">${m.sub} <span class="tag ${m.cls}" style="font-size:0.6rem;padding:1px 5px;">${m.label==='Focus Score'?(pScore>=70?'Great':pScore>=50?'Good':'Low'):''}</span></div>
+        </div>`).join('')}
+    </div>
+    <div class="report-section">
+      <div class="report-section-title">Goal Progress — ${pl}</div>
+      ${D.goals.map(g => {
+        const info = GOAL_INFO[g.type] || { emoji: '🎯' };
+        const pc = g.progress >= 70 ? 'prog-fill green' : g.progress >= 40 ? 'prog-fill' : 'prog-fill red';
+        return `<div style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+            <span class="text-sm muted2">${info.emoji} ${g.name}</span>
+            <span class="mono text-sm muted">${g.progress}%</span>
+          </div>
+          <div class="prog-track"><div class="${pc}" style="width:${g.progress}%"></div></div>
+        </div>`;
+      }).join('') || '<p class="text-sm muted">No goals configured.</p>'}
+    </div>
+    <div class="report-section">
+      <div class="report-section-title">AI Recommendations</div>
+      ${pScore < 70 ? `<div class="insight-row"><div class="insight-dot"></div><div class="insight-text">Block distraction apps during 9AM–12PM to improve focus score by ~${Math.min(30, 80-pScore)} points.</div></div>` : ''}
+      <div class="insight-row"><div class="insight-dot"></div><div class="insight-text">Your highest concentration period is typically 10AM–2PM. Schedule deep work here.</div></div>
+      <div class="insight-row"><div class="insight-dot"></div><div class="insight-text">Replace entertainment content with educational YouTube aligned to your ${GOAL_INFO[state.user.goal]?.name||'goal'} goal.</div></div>
+      ${pDist > pProd ? `<div class="insight-row"><div class="insight-dot"></div><div class="insight-text">⚠ Distraction time (${fmtMins(pDist)}) exceeds productive time (${fmtMins(pProd)}). Consider a 48-hour digital detox.</div></div>` : ''}
+    </div>`;
+}
+
+// ── Settings ──────────────────────────────────────────────────
+function setupSettings() {
+  el('btn-save-name').onclick=()=>{
+    const name=el('set-name').value.trim();
+    if(!name){toast('Enter a name','error');return;}
+    state.user.name=name; D.users[state.user.email].name=name;
+    save(); sessionStorage.setItem(KEYS.SESSION,JSON.stringify(state.user));
+    el('sb-name').textContent=name.split(' ')[0];
+    el('sb-avatar').textContent=name[0].toUpperCase();
+    toast('Name updated','success');
+  };
+
+  el('set-goal').onchange=()=>{
+    state.user.goal=el('set-goal').value;
+    D.users[state.user.email].goal=state.user.goal;
+    save(); sessionStorage.setItem(KEYS.SESSION,JSON.stringify(state.user));
+    toast('Goal updated','success');
+  };
+
+  el('btn-change-pw').onclick=doChangePw;
+
+  qsa('.toggle-switch[data-key]').forEach(t=>{
+    t.onclick=()=>{
+      t.classList.toggle('on');
+      PREFS[t.dataset.key]=t.classList.contains('on');
+      savePrefs();
+    };
+  });
+
+  el('btn-export-data').onclick=()=>{
+    const blob=new Blob([JSON.stringify(D,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a'); a.href=url; a.download='focuslens-data.json'; a.click();
+    toast('Data exported','success');
+  };
+
+  el('btn-delete-account').onclick=()=>{
+    if(!confirm(`Delete account ${state.user.email}? This cannot be undone.`))return;
+    delete D.users[state.user.email];
+    D.sessions=D.sessions.filter(s=>s.userId!==state.user.email);
+    save(); doLogout();
+    toast('Account deleted','info');
+  };
+}
+
+async function doChangePw() {
+  const cur=el('pw-current').value, next=el('pw-new').value, conf=el('pw-confirm').value;
+  if(!cur||!next||!conf){toast('Fill in all fields','error');return;}
+  if(next.length<8){toast('New password must be 8+ characters','error');return;}
+  if(next!==conf){toast('New passwords do not match','error');return;}
+  const curHash=await hashPw(cur);
+  if(curHash!==state.user.hash){toast('Current password is incorrect','error');return;}
+  const newHash=await hashPw(next);
+  state.user.hash=newHash; D.users[state.user.email].hash=newHash;
+  save(); sessionStorage.setItem(KEYS.SESSION,JSON.stringify(state.user));
+  el('pw-current').value=el('pw-new').value=el('pw-confirm').value='';
+  toast('Password updated ✓','success');
+}
+
+// ── Admin Panel ───────────────────────────────────────────────
+function setupAdminPanel() {
+  el('btn-refresh-admin').onclick=()=>{renderAdminPanel();toast('Refreshed','info');};
+  el('admin-search').oninput=e=>{
+    const q=e.target.value.toLowerCase();
+    const filtered=Object.values(D.users).filter(u=>u.name.toLowerCase().includes(q)||u.email.toLowerCase().includes(q));
+    renderAdminTable(filtered);
+  };
+  el('btn-export-csv').onclick=exportCsv;
+  el('btn-close-drawer').onclick=()=>el('user-drawer').classList.remove('open');
+}
+
+function renderAdminPanel() {
+  if(!state.user||state.user.role!=='admin'){
+    el('view-admin').innerHTML='<div class="card"><p class="muted text-sm">Access denied.</p></div>';
+    return;
+  }
+  const users=Object.values(D.users);
+  el('admin-user-count').textContent=`${users.length} user${users.length!==1?'s':''}`;
+  el('admin-stats').innerHTML=[
+    ['Total Users', users.length, 'registered'],
+    ['Admins', users.filter(u=>u.role==='admin').length, 'with full access'],
+    ['Active 7d', users.filter(u=>u.lastActive&&Date.now()-u.lastActive<86400000*7).length, 'synced this week']
+  ].map(([l,v,s])=>`<div class="stat-card"><div class="stat-label">${l}</div><div class="stat-value">${v}</div><div class="stat-sub">${s}</div></div>`).join('');
+  renderAdminTable(users);
+}
+
+function renderAdminTable(users) {
+  el('admin-tbody').innerHTML=users.map(u=>{
+    const isSelf=u.email===state.user.email;
+    const joined=u.createdAt?new Date(u.createdAt).toLocaleDateString():'—';
+    const active=u.lastActive?timeAgo(u.lastActive):'never';
+    const role=u.role==='admin'?'<span class="tag tag-white">admin</span>':'<span class="tag tag-gray">member</span>';
+    return `<tr>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px">
+          <div style="width:26px;height:26px;border-radius:50%;background:#fff;color:#000;display:flex;align-items:center;justify-content:center;font-size:0.72rem;font-weight:700;flex-shrink:0">${u.name[0].toUpperCase()}</div>
+          <span style="font-weight:500;color:#ddd">${u.name}</span>
+        </div>
+      </td>
+      <td class="mono muted2" style="font-size:0.75rem">${u.email}</td>
+      <td>${GOAL_INFO[u.goal]?.emoji||'—'} ${GOAL_INFO[u.goal]?.name||u.goal||'—'}</td>
+      <td>${role}</td>
+      <td><span class="hash-pill" title="${u.hash}">${maskHash(u.hash)}</span></td>
+      <td class="muted text-sm">${joined}</td>
+      <td class="mono muted" style="font-size:0.72rem">${active}</td>
+      <td>
+        <div style="display:flex;gap:6px">
+          <button class="btn-icon" title="View details" onclick="App.viewUserDetail('${u.email}')">⊙</button>
+          ${!isSelf?`<button class="btn-icon red" title="Delete user" onclick="App.adminDelete('${u.email}')">✕</button>`:''}
+        </div>
+      </td>
+    </tr>`;
+  }).join('')||'<tr><td colspan="8" class="muted text-sm">No users found.</td></tr>';
+}
+
+function adminDelete(email) {
+  const u=D.users[email];
+  if(!u)return;
+  openModal(`
+    <div class="modal-title">Delete User</div>
+    <div class="modal-sub">This cannot be undone.</div>
+    <div class="card" style="margin-bottom:20px;background:#111">
+      <div style="display:flex;align-items:center;gap:10px">
+        <div style="width:32px;height:32px;border-radius:50%;background:#fff;color:#000;display:flex;align-items:center;justify-content:center;font-weight:700">${u.name[0]}</div>
+        <div><div style="font-weight:600">${u.name}</div><div class="mono text-sm muted2">${u.email}</div></div>
+      </div>
+    </div>
+    <button class="btn-auth" style="background:#ef4444;" id="m-del-ok">Confirm Delete</button>`,
+    ()=>{
+      delete D.users[email];
+      D.sessions=D.sessions.filter(s=>s.userId!==email);
+      save(); closeModal(); renderAdminPanel();
+      toast(`User ${email} deleted`,'info');
+    },'m-del-ok');
+}
+
+function viewUserDetail(email) {
+  const u=D.users[email]; if(!u)return;
+  const panel=el('user-drawer');
+  const sessions=D.sessions.filter(s=>s.userId===email);
+  const prod=sessions.filter(s=>s.cat==='productive').reduce((t,s)=>t+s.mins,0);
+  const dist=sessions.filter(s=>s.cat==='distraction').reduce((t,s)=>t+s.mins,0);
+
+  el('drawer-header').innerHTML=`
+    <div style="width:44px;height:44px;border-radius:50%;background:#fff;color:#000;display:flex;align-items:center;justify-content:center;font-family:'Syne',sans-serif;font-size:1.2rem;font-weight:700">${u.name[0]}</div>
+    <div>
+      <div style="font-weight:700;color:#fff;font-size:1rem">${u.name}</div>
+      <div class="mono muted2" style="font-size:0.75rem">${u.email}</div>
+    </div>
+    <div style="margin-left:auto;display:flex;gap:8px">
+      <span class="tag tag-gray">${GOAL_INFO[u.goal]?.emoji||''} ${GOAL_INFO[u.goal]?.name||u.goal||'—'}</span>
+      <span class="tag ${u.role==='admin'?'tag-white':'tag-gray'}">${u.role||'member'}</span>
+    </div>`;
+
+  el('drawer-stats').innerHTML=[
+    ['Sessions',sessions.length,'total tracked'],
+    ['Productive',fmtMins(prod),'time'],
+    ['Distraction',fmtMins(dist),'time']
+  ].map(([l,v,s])=>`<div class="stat-card"><div class="stat-label">${l}</div><div class="stat-value" style="font-size:1.4rem">${v}</div><div class="stat-sub">${s}</div></div>`).join('');
+
+  el('drawer-sessions').innerHTML=sessions.slice(-8).reverse().map(s=>{
+    const tc=s.cat==='productive'?'tag-green':s.cat==='distraction'?'tag-red':'tag-gray';
+    return `<tr><td class="muted text-sm">${s.date}</td><td>${APP_DB[s.app]?.icon||'📱'} ${s.app}</td><td><span class="tag ${tc}">${s.cat}</span></td><td class="mono">${s.mins}m</td></tr>`;
+  }).join('')||'<tr><td colspan="4" class="muted text-sm">No sessions.</td></tr>';
+
+  panel.classList.add('open');
+  panel.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+
+function exportCsv() {
+  const rows=[['Name','Email','Goal','Role','Joined','Last Active']];
+  Object.values(D.users).forEach(u=>rows.push([
+    u.name,u.email,u.goal||'',u.role||'member',
+    u.createdAt?new Date(u.createdAt).toLocaleDateString():'',
+    u.lastActive?new Date(u.lastActive).toLocaleDateString():''
+  ]));
+  const csv=rows.map(r=>r.map(c=>`"${c}"`).join(',')).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='focuslens-users.csv'; a.click();
+  toast('CSV exported','success');
+}
+
+// ── Cloud sync ────────────────────────────────────────────────
+async function syncCloud() {
+  if (!state.user) return;
+  // If the URL is still the placeholder, show 'local' and skip network call
+  if (CONFIG.SCRIPT_URL.includes('YOUR_DEPLOYMENT_ID')) {
+    D.users[state.user.email].lastActive = Date.now(); save();
+    el('sync-dot').className = 'sync-dot';
+    el('sync-label').textContent = 'local';
+    return;
+  }
+  // Skip sync when tab is not visible to save network
+  if (document.visibilityState === 'hidden') return;
+  el('sync-dot').className = 'sync-dot syncing';
+  el('sync-label').textContent = 'syncing…';
+  try {
+    const p = { action:'sync', userId:state.user.email, appUsage:D.appUsage, goals:D.goals, sessions:state.sessionLog, timestamp:Date.now() };
+    await fetch(CONFIG.SCRIPT_URL, { method:'POST', mode:'no-cors', headers:{'Content-Type':'application/json'}, body:JSON.stringify(p) });
+    D.users[state.user.email].lastActive = Date.now(); save();
+    el('sync-dot').className = 'sync-dot';
+    el('sync-label').textContent = 'synced';
+  } catch(e) {
+    el('sync-dot').className = 'sync-dot error';
+    el('sync-label').textContent = 'offline';
+  }
+}
+
+// ── PWA ───────────────────────────────────────────────────────
+function setupPWA() {
+  window.addEventListener('beforeinstallprompt',e=>{
+    e.preventDefault(); state.deferredInstall=e;
+    el('btn-pwa').classList.add('visible');
+  });
+  el('btn-pwa').onclick=async()=>{
+    if(!state.deferredInstall){toast('Already installed','info');return;}
+    state.deferredInstall.prompt();
+    const {outcome}=await state.deferredInstall.userChoice;
+    if(outcome==='accepted')toast('App installed! ✓','success');
+    state.deferredInstall=null;
+    el('btn-pwa').classList.remove('visible');
+  };
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+
+// ── 3D Particle Canvas ────────────────────────────────────────
+function setupCanvas() {
+  const c = el('auth-canvas');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  let W, H, pts = [], mx = 0, my = 0, frame = 0;
+
+  function resize() { W = c.width = innerWidth; H = c.height = innerHeight; }
+  resize();
+  window.addEventListener('resize', resize);
+  window.addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; });
+
+  for (let i = 0; i < 180; i++) pts.push({
+    x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: Math.random() * 2 - 1,
+    vx: (Math.random() - .5) * .001, vy: (Math.random() - .5) * .001, vz: (Math.random() - .5) * .001
+  });
+
+  function project(p) {
+    const z = p.z + 2;
+    const f = 400 / z;
+    return { x: p.x * f + W / 2, y: p.y * f + H / 2, s: Math.min(2.5, 400 / (z * 120)) };
+  }
+
+  _canvasRunning = true;
+
+  function draw() {
+    if (!_canvasRunning) return; // Stop when user is logged in
+    frame++;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0f0f0f';
+    ctx.fillRect(0, 0, W, H);
+    const rot = frame * .003;
+    const mr = ((mx / W) - .5) * .1, mr2 = ((my / H) - .5) * .1;
+
+    pts.forEach(p => {
+      p.x += p.vx; p.y += p.vy; p.z += p.vz;
+      if (Math.abs(p.x) > 1.5) p.vx *= -1;
+      if (Math.abs(p.y) > 1.5) p.vy *= -1;
+      if (Math.abs(p.z) > 1.5) p.vz *= -1;
+    });
+
+    const projected = pts.map(p => {
+      const cx = Math.cos(rot + mr) * p.x - Math.sin(rot + mr) * p.z;
+      const cz = Math.sin(rot + mr) * p.x + Math.cos(rot + mr) * p.z;
+      const cy = Math.cos(mr2) * p.y - Math.sin(mr2) * cz;
+      const cz2 = Math.sin(mr2) * p.y + Math.cos(mr2) * cz;
+      return { x: cx, y: cy, z: cz2, orig: p };
+    }).map(p => ({ ...project(p), orig: p })).sort((a, b) => b.orig.z - a.orig.z);
+
+    // Lines
+    for (let i = 0; i < projected.length; i++) {
+      for (let j = i + 1; j < projected.length; j++) {
+        const a = projected[i], b = projected[j];
+        const dx = a.x - b.x, dy = a.y - b.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d < 80) {
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = `rgba(255,255,255,${(.08 * (1 - d / 80)).toFixed(3)})`;
+          ctx.lineWidth = .4; ctx.stroke();
+        }
+      }
+    }
+
+    // Dots
+    projected.forEach(p => {
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255,255,255,${(0.3 + p.s * .2).toFixed(2)})`; ctx.fill();
+    });
+
+    _canvasAF = requestAnimationFrame(draw);
+  }
+  draw();
+}
+
+// ── Download scripts ──────────────────────────────────────────
+function downloadScript(platform) {
+  const scripts={
+    windows:`# FocusLens Windows Tracker
+# Run: powershell -ExecutionPolicy Bypass -File focuslens.ps1
+$API = "${CONFIG.SCRIPT_URL}"
+$USER = "${state.user?.email||'YOUR_EMAIL'}"
+while ($true) {
+    $proc = Get-Process | Where-Object {$_.MainWindowTitle -ne ""} | Sort CPU -Desc | Select -First 1
+    if ($proc) {
+        $body = @{action="logSession";userId=$USER;app=$proc.Name;timestamp=[int][double]::Parse((Get-Date -UFormat %s))} | ConvertTo-Json
+        Invoke-RestMethod -Uri $API -Method Post -Body $body -ContentType "application/json" -EA SilentlyContinue
+    }
+    Start-Sleep 30
+}`,
+    macos:`#!/bin/bash
+# FocusLens macOS Tracker
+# Run: chmod +x focuslens.sh && ./focuslens.sh &
+API="${CONFIG.SCRIPT_URL}"
+USER="${state.user?.email||'YOUR_EMAIL'}"
+while true; do
+    APP=$(osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>/dev/null)
+    [ -n "$APP" ] && curl -s -X POST "$API" -H "Content-Type: application/json" -d "{\\"action\\":\\"logSession\\",\\"userId\\":\\"$USER\\",\\"app\\":\\"$APP\\",\\"timestamp\\":$(date +%s)}" &>/dev/null
+    sleep 30
+done`
+  };
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([scripts[platform]],{type:'text/plain'}));
+  a.download=platform==='windows'?'focuslens.ps1':'focuslens.sh'; a.click();
+  toast(`${platform==='windows'?'Windows':'macOS'} script downloaded`,'success');
+}
+
+// ── Modal close (moved to init() to avoid potential timing issues) ───────────
+
+// ── Public API (for inline onclick) ──────────────────────────
+window.App = {
+  removeDomain(i) { state.domainRules.splice(i, 1); renderWebView(); toast('Rule removed', 'info'); },
+  deleteGoal(id)  { D.goals = D.goals.filter(g => g.id !== id); save(); renderGoals(); toast('Goal removed', 'info'); },
+  adminDelete,
+  viewUserDetail,
+  downloadScript  // Fix: was missing — caused ReferenceError on download button clicks
+};
+
+// ── Init ──────────────────────────────────────────────────────
+async function init() {
+  loadData(); loadPrefs();
+  await seedDemo();
+  setupPWA();
+  setupCanvas(); // Start auth particle animation
+  bindAuth();
+  // NOTE: setupReports() is now called inside bootApp() to avoid null-user errors
+
+  // Wire modal close handlers (safe here — script is at bottom of <body>)
+  el('modal-close').onclick = closeModal;
+  el('modal-backdrop').onclick = e => { if (e.target === el('modal-backdrop')) closeModal(); };
+
+  // Restore session from sessionStorage (survives page refresh)
+  const sess = sessionStorage.getItem(KEYS.SESSION);
+  if (sess) {
+    try {
+      state.user = JSON.parse(sess);
+      // Verify user still exists in data store
+      if (D.users[state.user.email]) {
+        bootApp();
+      } else {
+        // User was deleted — clear stale session
+        sessionStorage.removeItem(KEYS.SESSION);
+        state.user = null;
+      }
+    } catch(e) {
+      sessionStorage.removeItem(KEYS.SESSION);
+    }
+  }
+}
+
+init();
+</script>
+</body>
+</html>
