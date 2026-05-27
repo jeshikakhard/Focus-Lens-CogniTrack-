@@ -460,13 +460,12 @@ input,select,textarea{font-family:inherit}
 .cog-score-ring-val{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:'Syne',sans-serif;font-size:0.9rem;font-weight:800}
 
 /* HEATMAP */
-.heatmap-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
-.heatmap-cell{aspect-ratio:1;border-radius:3px;background:rgba(255,255,255,0.04);transition:background 0.3s}
-.heatmap-cell.l1{background:rgba(0,212,255,0.12)}
-.heatmap-cell.l2{background:rgba(0,212,255,0.25)}
-.heatmap-cell.l3{background:rgba(0,212,255,0.45)}
-.heatmap-cell.l4{background:rgba(0,212,255,0.7)}
-.heatmap-day-label{font-size:0.58rem;color:var(--text3);font-family:'DM Mono',monospace;text-align:center;padding:2px 0}
+.heatmap-grid{display:grid;grid-template-columns:repeat(24,1fr);gap:3px}
+.heatmap-cell{aspect-ratio:1;border-radius:2px;background:rgba(255,255,255,0.04);transition:background 0.3s}
+.heatmap-cell.l1{background:rgba(0,212,255,0.15)}
+.heatmap-cell.l2{background:rgba(0,212,255,0.35)}
+.heatmap-cell.l3{background:rgba(0,212,255,0.60)}
+.heatmap-cell.l4{background:rgba(0,212,255,0.95)}
 
 /* LANDING PAGE (not needed, app goes straight to auth) */
 /* RESPONSIVE */
@@ -691,6 +690,17 @@ input,select,textarea{font-family:inherit}
         <!-- Cognitive Domain Scores -->
         <div class="cog-scores-grid mb-2" id="cog-scores-grid"></div>
 
+        <!-- Performance Timeline -->
+        <div class="card mb-2">
+          <div class="card-head">
+            <div class="card-title">Cognitive Performance Timeline (30 Days)</div>
+            <div class="card-badge" id="timeline-trend-badge">Calculating…</div>
+          </div>
+          <div style="position:relative;width:100%;height:180px">
+            <canvas id="canvas-timeline" style="width:100%;height:100%"></canvas>
+          </div>
+        </div>
+
         <div class="g4 mb-2">
           <div class="stat-card">
             <div class="stat-label">Focus Score</div>
@@ -737,8 +747,18 @@ input,select,textarea{font-family:inherit}
             <div id="fatigue-display"></div>
           </div>
           <div class="card">
-            <div class="card-head"><div class="card-title">Session Heatmap (28 days)</div></div>
-            <div class="heatmap-grid" id="heatmap"></div>
+            <div class="card-head"><div class="card-title">Activity Heatmap (7 Days × 24 Hours)</div></div>
+            <div style="display:flex;gap:8px;font-family:'DM Mono',monospace;font-size:0.58rem;color:var(--text3);margin-top:4px">
+              <div style="display:flex;flex-direction:column;justify-content:space-between;height:65px;padding-top:2px;padding-bottom:2px;font-weight:600">
+                <span>M</span><span>W</span><span>F</span><span>S</span>
+              </div>
+              <div style="flex:1">
+                <div class="heatmap-grid" id="heatmap"></div>
+                <div style="display:flex;justify-content:space-between;margin-top:6px;padding:0 2px">
+                  <span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>11 PM</span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1370,10 +1390,35 @@ function getUserTestResults(){
 }
 function getCognitiveScore(){
   const results=getUserTestResults();
-  if(!results.length)return null;
-  const recent=results.slice(-20);
-  const avg=recent.reduce((s,r)=>s+r.score,0)/recent.length;
-  return Math.round(avg);
+  if(!results.length) {
+    const s = getTodayStats();
+    return calcFocusScore(s);
+  }
+  const domains = {
+    memory: { weight: 0.25, score: 0, count: 0 },
+    attention: { weight: 0.25, score: 0, count: 0 },
+    logic: { weight: 0.20, score: 0, count: 0 },
+    problem: { weight: 0.15, score: 0, count: 0 },
+    reaction: { weight: 0.15, score: 0, count: 0 }
+  };
+  results.forEach(r => {
+    if (domains[r.testType]) {
+      domains[r.testType].score += r.score;
+      domains[r.testType].count++;
+    }
+  });
+  let totalWeight = 0;
+  let weightedSum = 0;
+  Object.keys(domains).forEach(k => {
+    const d = domains[k];
+    if (d.count > 0) {
+      const avg = d.score / d.count;
+      weightedSum += avg * d.weight;
+      totalWeight += d.weight;
+    }
+  });
+  if (totalWeight === 0) return 65;
+  return Math.round(weightedSum / totalWeight);
 }
 function getScoreByType(type){
   const results=getUserTestResults().filter(r=>r.testType===type);
@@ -1407,13 +1452,13 @@ function getTodayStats(){
 function calcFocusScore(s){if(!s.total)return 65;return Math.max(0,Math.min(100,Math.round((s.prod/s.total)*100-(s.dist/s.total)*20)));}
 function calcStreak(){
   const results=getUserTestResults();
-  if(!results.length)return 0;
+  const userSessions=D.sessions.filter(s => s.userId === state.user.email);
   let streak=0;
   for(let d=0;d<30;d++){
     const dt=new Date();dt.setDate(dt.getDate()-d);
     const dateStr=dt.toDateString();
     const hasTest=results.some(r=>new Date(r.timestamp).toDateString()===dateStr);
-    const hasSession=Object.values(D.appUsage).some(u=>u.find(x=>x.date===dateStr&&x.mins>10));
+    const hasSession=userSessions.some(s => s.date === dateStr && s.mins >= 15);
     if(hasTest||hasSession)streak++;
     else if(d>0)break;
   }
@@ -1421,16 +1466,35 @@ function calcStreak(){
 }
 function calcFatigue(){
   const results=getUserTestResults();
-  if(results.length<3)return{level:'unknown',pct:0,label:'No data'};
   const today=new Date().toDateString();
+  const userSessions = D.sessions.filter(s => s.userId === state.user.email && s.date === today);
+  const totalMinsToday = userSessions.reduce((sum, s) => sum + s.mins, 0);
+  let fatigueFromTime = 0;
+  if (totalMinsToday > 360) fatigueFromTime = 80;
+  else if (totalMinsToday > 240) fatigueFromTime = 50;
+  else if (totalMinsToday > 120) fatigueFromTime = 25;
   const todayResults=results.filter(r=>new Date(r.timestamp).toDateString()===today);
-  if(todayResults.length<2)return{level:'low',pct:20,label:'Normal'};
-  const firstScore=todayResults[0].score;
-  const lastScore=todayResults[todayResults.length-1].score;
-  const decline=(firstScore-lastScore)/firstScore*100;
-  if(decline>20)return{level:'high',  pct:85,label:'High Fatigue'};
-  if(decline>10)return{level:'mid',   pct:50,label:'Moderate'};
-  return{level:'low',pct:25,label:'Low Fatigue'};
+  let fatigueFromDrop = 0;
+  if (todayResults.length >= 2) {
+    const sortedToday = todayResults.sort((a,b) => a.timestamp - b.timestamp);
+    const firstScore = sortedToday[0].score;
+    const lastScore = sortedToday[sortedToday.length - 1].score;
+    if (firstScore > lastScore) {
+      const dropPct = ((firstScore - lastScore) / firstScore) * 100;
+      fatigueFromDrop = dropPct * 3.5;
+    }
+  }
+  const totalFatigue = clamp(Math.round(Math.max(fatigueFromTime, fatigueFromDrop)), 0, 100);
+  let level = 'low';
+  let label = 'Low Fatigue';
+  if (totalFatigue > 75) {
+    level = 'high';
+    label = 'High Fatigue';
+  } else if (totalFatigue > 40) {
+    level = 'mid';
+    label = 'Moderate';
+  }
+  return { level, pct: totalFatigue, label };
 }
 
 function renderDashboard(){
@@ -1470,6 +1534,7 @@ function renderDashboard(){
   renderContentHealthBars();
   renderFatigue();
   renderHeatmap();
+  renderTimelineChart();
 }
 
 function renderCogScoresGrid(){
@@ -1612,17 +1677,178 @@ function renderFatigue(){
 }
 
 function renderHeatmap(){
-  const results=getUserTestResults();
-  const cells=[];
-  for(let i=27;i>=0;i--){
-    const dt=new Date();dt.setDate(dt.getDate()-i);
-    const dateStr=dt.toDateString();
-    const count=results.filter(r=>new Date(r.timestamp).toDateString()===dateStr).length;
-    const hasSession=Object.values(D.appUsage).some(u=>u.find(x=>x.date===dateStr&&x.mins>5));
-    const lvl=count>=3?'l4':count>=2?'l3':count>=1?'l2':hasSession?'l1':'';
-    cells.push(`<div class="heatmap-cell ${lvl}" title="${dateStr}: ${count} tests"></div>`);
+  const today = new Date();
+  const results = getUserTestResults();
+  const userWeb = D.webActivity.filter(w => w.time !== undefined);
+  const userContent = D.contentHistory.filter(c => c.time !== undefined);
+  
+  const grid = Array(7).fill(0).map(() => Array(24).fill(0));
+  
+  function addActivity(timestamp) {
+    if (!timestamp) return;
+    const d = new Date(timestamp);
+    if (Date.now() - d.getTime() > 86400000 * 28) return;
+    let day = d.getDay();
+    day = day === 0 ? 6 : day - 1;
+    const hour = d.getHours();
+    grid[day][hour]++;
   }
-  el('heatmap').innerHTML=cells.join('');
+  
+  results.forEach(r => addActivity(r.timestamp));
+  userWeb.forEach(w => addActivity(w.time));
+  userContent.forEach(c => addActivity(c.time));
+  
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const cells = [];
+  
+  for (let r = 0; r < 7; r++) {
+    for (let c = 0; c < 24; c++) {
+      const count = grid[r][c];
+      const lvl = count >= 6 ? 'l4' : count >= 3 ? 'l3' : count >= 2 ? 'l2' : count >= 1 ? 'l1' : '';
+      const hrLabel = c === 0 ? '12 AM' : c === 12 ? '12 PM' : c > 12 ? `${c-12} PM` : `${c} AM`;
+      const tooltip = `${days[r]}, ${hrLabel}: ${count} activity events`;
+      cells.push(`<div class="heatmap-cell ${lvl}" title="${tooltip}"></div>`);
+    }
+  }
+  
+  el('heatmap').innerHTML = cells.join('');
+}
+
+function renderTimelineChart(){
+  const canvas = el('canvas-timeline');
+  if(!canvas) return;
+  
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.scale(dpr, dpr);
+  
+  const W = rect.width;
+  const H = rect.height;
+  
+  ctx.clearRect(0, 0, W, H);
+  
+  const results = getUserTestResults();
+  const data = [];
+  const now = new Date();
+  
+  for (let i = 29; i >= 0; i--) {
+    const dt = new Date(now);
+    dt.setDate(now.getDate() - i);
+    const dateStr = dt.toDateString();
+    
+    const dayTests = results.filter(r => new Date(r.timestamp).toDateString() === dateStr);
+    let score = null;
+    if (dayTests.length > 0) {
+      score = dayTests.reduce((sum, r) => sum + r.score, 0) / dayTests.length;
+    }
+    data.push({ date: dt, score });
+  }
+  
+  let lastVal = 65;
+  const firstValid = data.find(d => d.score !== null);
+  if (firstValid) lastVal = firstValid.score;
+  
+  const points = data.map((d, index) => {
+    if (d.score !== null) lastVal = d.score;
+    return {
+      x: (index / 29) * (W - 40) + 20,
+      y: H - 30 - ((lastVal / 100) * (H - 50)),
+      val: Math.round(lastVal),
+      raw: d.score,
+      date: d.date
+    };
+  });
+  
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+  ctx.lineWidth = 1;
+  const gridLevels = [25, 50, 75, 100];
+  gridLevels.forEach(lvl => {
+    const y = H - 30 - ((lvl / 100) * (H - 50));
+    ctx.beginPath();
+    ctx.moveTo(20, y);
+    ctx.lineTo(W - 20, y);
+    ctx.stroke();
+    
+    ctx.fillStyle = 'var(--text3)';
+    ctx.font = "8px 'DM Mono', monospace";
+    ctx.fillText(lvl, 5, y + 3);
+  });
+  
+  if (points.length < 2) return;
+  
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, H - 20);
+  ctx.lineTo(points[0].x, points[0].y);
+  
+  for (let i = 0; i < points.length - 1; i++) {
+    const xc = (points[i].x + points[i + 1].x) / 2;
+    const yc = (points[i].y + points[i + 1].y) / 2;
+    ctx.quadraticCurveTo(points[i].x, points[i].y, xc, yc);
+  }
+  ctx.quadraticCurveTo(points[points.length - 1].x, points[points.length - 1].y, points[points.length - 1].x, points[points.length - 1].y);
+  ctx.lineTo(points[points.length - 1].x, H - 20);
+  ctx.closePath();
+  
+  const areaGrad = ctx.createLinearGradient(0, 0, 0, H);
+  areaGrad.addColorStop(0, 'rgba(0, 212, 255, 0.15)');
+  areaGrad.addColorStop(1, 'rgba(124, 58, 237, 0.0)');
+  ctx.fillStyle = areaGrad;
+  ctx.fill();
+  
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 0; i < points.length - 1; i++) {
+    const xc = (points[i].x + points[i + 1].x) / 2;
+    const yc = (points[i].y + points[i + 1].y) / 2;
+    ctx.quadraticCurveTo(points[i].x, points[i].y, xc, yc);
+  }
+  ctx.quadraticCurveTo(points[points.length - 1].x, points[points.length - 1].y, points[points.length - 1].x, points[points.length - 1].y);
+  
+  const strokeGrad = ctx.createLinearGradient(0, 0, W, 0);
+  strokeGrad.addColorStop(0, 'var(--cyan)');
+  strokeGrad.addColorStop(1, 'var(--violet)');
+  ctx.strokeStyle = strokeGrad;
+  ctx.lineWidth = 2.5;
+  ctx.shadowColor = 'rgba(0, 212, 255, 0.4)';
+  ctx.shadowBlur = 8;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  
+  ctx.fillStyle = 'var(--text3)';
+  ctx.font = "8px 'DM Mono', monospace";
+  
+  const labels = [
+    { idx: 0, align: 'left' },
+    { idx: 15, align: 'center' },
+    { idx: 29, align: 'right' }
+  ];
+  labels.forEach(lbl => {
+    const p = points[lbl.idx];
+    const dateStr = p.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    ctx.textAlign = lbl.align;
+    ctx.fillText(dateStr, p.x, H - 8);
+  });
+  
+  const trendBadge = el('timeline-trend-badge');
+  if (trendBadge) {
+    const startVal = points[0].val;
+    const endVal = points[points.length - 1].val;
+    const diff = endVal - startVal;
+    if (diff > 0) {
+      trendBadge.textContent = `+${diff} pts · Improving 📈`;
+      trendBadge.className = 'card-badge tag-green';
+    } else if (diff < 0) {
+      trendBadge.textContent = `${diff} pts · Declining 📉`;
+      trendBadge.className = 'card-badge tag-red';
+    } else {
+      trendBadge.textContent = 'Stable';
+      trendBadge.className = 'card-badge tag-gray';
+    }
+  }
 }
 
 // ── COGNITIVE TESTS ──────────────────────────────────────────────
