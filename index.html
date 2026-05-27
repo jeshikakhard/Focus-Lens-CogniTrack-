@@ -1124,7 +1124,7 @@ let state = {
   user:null, tracking:false, sessionStart:null, sessionLog:[],
   currentApp:null, appSwitchTime:null, clockTimer:null, autoTimer:null,
   syncTimer:null, deferredInstall:null,
-  activeTest:null, testTimer:null,
+  activeTest:null, testTimer:null, testTimeouts:[], testIntervals:[],
   domainRules:[
     {host:'github.com',        cat:'productive', icon:'🐙'},
     {host:'stackoverflow.com', cat:'productive', icon:'💡'},
@@ -1662,22 +1662,40 @@ function updateTestLastScores(){
   });
 }
 
+function addTestTimeout(fn, ms) {
+  const t = setTimeout(fn, ms);
+  if (!state.testTimeouts) state.testTimeouts = [];
+  state.testTimeouts.push(t);
+  return t;
+}
+
+function addTestInterval(fn, ms) {
+  const i = setInterval(fn, ms);
+  if (!state.testIntervals) state.testIntervals = [];
+  state.testIntervals.push(i);
+  return i;
+}
+
 function startTest(type){
+  if (state.testTimeouts) { state.testTimeouts.forEach(clearTimeout); state.testTimeouts = []; }
+  if (state.testIntervals) { state.testIntervals.forEach(clearInterval); state.testIntervals = []; }
   state.activeTest={type,startTime:performance.now(),score:0,correct:0,wrong:0,details:{}};
   el('tests-home').classList.add('hidden');
   el('test-arena-wrap').classList.remove('hidden');
   el('arena-title').textContent=TEST_META[type].name;
   const arena=el('test-arena');
   arena.innerHTML='';
-  if(type==='reaction')initReactionTest(arena);
-  else if(type==='memory')initMemoryTest(arena);
-  else if(type==='attention')initAttentionTest(arena);
-  else if(type==='logic')initLogicTest(arena);
-  else if(type==='problem')initProblemTest(arena);
+  if(type=='reaction')initReactionTest(arena);
+  else if(type=='memory')initMemoryTest(arena);
+  else if(type=='attention')initAttentionTest(arena);
+  else if(type=='logic')initLogicTest(arena);
+  else if(type=='problem')initProblemTest(arena);
 }
 
 function exitTest(){
-  clearTimeout(state.testTimer);clearInterval(state.testTimer);
+  if (state.testTimeouts) { state.testTimeouts.forEach(clearTimeout); state.testTimeouts = []; }
+  if (state.testIntervals) { state.testIntervals.forEach(clearInterval); state.testIntervals = []; }
+  if (state.testTimer) { clearTimeout(state.testTimer); clearInterval(state.testTimer); state.testTimer = null; }
   state.activeTest=null;
   renderTestsHome();updateTestLastScores();
 }
@@ -1686,7 +1704,8 @@ function saveTestResult(type,score,accuracy,reactionMs,correct,wrong,details){
   const duration=state.activeTest?Math.round((performance.now()-state.activeTest.startTime)/1000):0;
   const result={id:'tr'+Date.now(),userId:state.user.email,testType:type,score:Math.round(score),accuracy:Math.round(accuracy),reactionMs:reactionMs||null,duration,correct:correct||0,wrong:wrong||0,timestamp:Date.now(),details:details||{}};
   D.testResults.push(result);save();
-  toast(`${TEST_META[type].name} complete! Score: ${Math.round(score)}/100`,'success');
+  const subLabel = details && details.mode ? ` (${details.mode})` : '';
+  toast(`${TEST_META[type].name}${subLabel} complete! Score: ${Math.round(score)}/100`,'success');
   return result;
 }
 
@@ -1712,7 +1731,7 @@ function showTestResult(type,score,accuracy,stats,onRetry){
 
 // ── REACTION TIME TEST ───────────────────────────────────────────
 function initReactionTest(arena){
-  let attempts=[],current=0,total=5,waiting=false,goTime=null,tooEarly=false;
+  let attempts=[],current=0,total=5,waiting=false,goTime=null;
   const DELAY_MIN=1500,DELAY_MAX=4000;
 
   arena.innerHTML=`
@@ -1728,15 +1747,14 @@ function initReactionTest(arena){
     </div>`;
 
   const pad=el('rt-pad');
-  let timer=null;
 
   function nextRound(){
     if(current>=total){finishReactionTest(attempts);return;}
-    waiting=true;tooEarly=false;
+    waiting=true;
     pad.className='rt-pad waiting';pad.textContent='Wait for it…';
     el('rt-round').textContent=`Round ${current+1}/${total}`;
     const delay=rnd(DELAY_MIN,DELAY_MAX);
-    timer=setTimeout(()=>{
+    addTestTimeout(()=>{
       if(!waiting)return;
       pad.className='rt-pad go';pad.textContent='CLICK NOW!';
       goTime=performance.now();
@@ -1748,26 +1766,26 @@ function initReactionTest(arena){
     if(pad.classList.contains('go')){
       const rt=Math.round(performance.now()-goTime);
       attempts.push({rt,valid:true});
-      waiting=false;clearTimeout(timer);
+      waiting=false;
       pad.className='rt-pad waiting';
       pad.textContent=`${rt}ms`;
       el('rt-last').textContent=`Last: ${rt}ms ${rt<200?'⚡ Lightning!':rt<300?'✓ Fast':rt<400?'~ Average':'↓ Slow'}`;
       const dots=qsa('.rt-dot',el('rt-dots'));
-      if(dots[current])dots[current].classList.add('done');
+      if(dots[current])dots[current].className='rt-dot done';
       current++;
-      setTimeout(nextRound,800);
+      addTestTimeout(nextRound,800);
     } else {
       // Too early
       attempts.push({rt:null,valid:false});
-      waiting=false;clearTimeout(timer);
+      waiting=false;
       pad.className='rt-pad too-early';pad.textContent='Too early! ✕';
       const dots=qsa('.rt-dot',el('rt-dots'));
-      if(dots[current])dots[current].classList.add('miss');
+      if(dots[current])dots[current].className='rt-dot miss';
       current++;
-      setTimeout(nextRound,1200);
+      addTestTimeout(nextRound,1200);
     }
   };
-  setTimeout(nextRound,400);
+  addTestTimeout(nextRound,400);
 }
 
 function finishReactionTest(attempts){
@@ -1786,35 +1804,66 @@ function finishReactionTest(attempts){
 
 // ── MEMORY TEST ──────────────────────────────────────────────────
 function initMemoryTest(arena){
-  let phase='grid',gridSize=3,sequence=[],userSeq=[],level=1,correct=0,wrong=0,totalRounds=3;
   arena.innerHTML=`
-    <div class="test-arena-header">
-      <div class="test-arena-name">🧠 Memory Test</div>
-      <div class="test-arena-score" id="mem-info">Grid Recall — Level ${level}</div>
-    </div>
-    <div style="text-align:center;margin-top:20px;width:100%;max-width:380px" id="mem-content"></div>`;
-  startGridPhase();
+    <div style="text-align:center;width:100%;max-width:400px;margin:0 auto">
+      <div style="font-size:2.8rem;margin-bottom:14px">🧠</div>
+      <div style="font-family:'Syne',sans-serif;font-size:1.3rem;font-weight:700;color:var(--text);margin-bottom:6px">Memory Test Center</div>
+      <div style="font-size:0.84rem;color:var(--text2);margin-bottom:28px">Select a memory evaluation module below:</div>
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <button class="btn-primary" onclick="App.startMemorySubTest('grid')" style="padding:14px;font-size:0.9rem">Grid Recall</button>
+        <button class="btn-primary" onclick="App.startMemorySubTest('seq')" style="padding:14px;font-size:0.9rem;background:linear-gradient(135deg,var(--violet),var(--cyan))">Sequence Memory (Simon)</button>
+        <button class="btn-primary" onclick="App.startMemorySubTest('word')" style="padding:14px;font-size:0.9rem;background:linear-gradient(135deg,var(--violet),var(--green))">Word Recognition</button>
+      </div>
+      <button class="btn-sm" onclick="App.exitTest()" style="margin-top:28px">Back to Test Center</button>
+    </div>`;
+}
 
+function runGridMemoryTest(arena){
+  let gridSize=3,level=1,correct=0,wrong=0,totalRounds=3;
+  
   function startGridPhase(){
     const n=gridSize*gridSize;
     const litCount=rnd(3,Math.min(6,n-1));
     const litCells=[];
     while(litCells.length<litCount){const c=rnd(0,n-1);if(!litCells.includes(c))litCells.push(c);}
-    el('mem-info').textContent=`Grid Recall — Level ${level}`;
-    el('mem-content').innerHTML=`
-      <div style="font-size:0.88rem;color:var(--text2);margin-bottom:16px">Memorize the highlighted cells!</div>
-      <div class="mem-grid mem-grid-${gridSize}" style="width:${gridSize*60+gridSize*8}px;margin:0 auto 16px">${Array(n).fill(0).map((_,i)=>`<div class="mem-cell ${litCells.includes(i)?'lit':''}" style="width:60px;height:60px"></div>`).join('')}</div>
-      <div style="font-size:0.82rem;color:var(--text3);font-family:'DM Mono',monospace">Memorizing… <span id="mem-countdown">3</span>s</div>`;
+    
+    arena.innerHTML=`
+      <div class="test-arena-header">
+        <div class="test-arena-name">🧠 Grid Recall</div>
+        <div class="test-arena-score" id="mem-info">Level ${level}/${totalRounds}</div>
+      </div>
+      <div style="text-align:center;margin-top:20px;width:100%;max-width:380px;margin-left:auto;margin-right:auto">
+        <div style="font-size:0.88rem;color:var(--text2);margin-bottom:16px">Memorize the highlighted cells!</div>
+        <div class="mem-grid mem-grid-${gridSize}" style="width:${gridSize*60+gridSize*8}px;margin:0 auto 16px">${Array(n).fill(0).map((_,i)=>`<div class="mem-cell ${litCells.includes(i)?'lit':''}" style="width:60px;height:60px"></div>`).join('')}</div>
+        <div style="font-size:0.82rem;color:var(--text3);font-family:'DM Mono',monospace">Memorizing… <span id="mem-countdown">3</span>s</div>
+      </div>`;
+      
     let cd=3;
-    const cdt=setInterval(()=>{cd--;const cde=el('mem-countdown');if(cde)cde.textContent=cd;if(cd<=0){clearInterval(cdt);showRecallPhase(litCells,n);}},1000);
+    const cdt=addTestInterval(()=>{
+      cd--;
+      const cde=el('mem-countdown');
+      if(cde)cde.textContent=cd;
+      if(cd<=0){
+        if(state.testIntervals) state.testIntervals = state.testIntervals.filter(x => x !== cdt);
+        clearInterval(cdt);
+        showRecallPhase(litCells,n);
+      }
+    },1000);
   }
 
   function showRecallPhase(litCells,n){
     const selected=[];
-    el('mem-content').innerHTML=`
-      <div style="font-size:0.88rem;color:var(--text2);margin-bottom:16px">Click the cells you saw lit!</div>
-      <div class="mem-grid mem-grid-${gridSize}" style="width:${gridSize*60+gridSize*8}px;margin:0 auto 16px">${Array(n).fill(0).map((_,i)=>`<div class="mem-cell" data-idx="${i}" style="width:60px;height:60px"></div>`).join('')}</div>
-      <button class="btn-primary" id="mem-submit" style="margin-top:12px">Submit →</button>`;
+    arena.innerHTML=`
+      <div class="test-arena-header">
+        <div class="test-arena-name">🧠 Grid Recall</div>
+        <div class="test-arena-score">Level ${level}/${totalRounds}</div>
+      </div>
+      <div style="text-align:center;margin-top:20px;width:100%;max-width:380px;margin-left:auto;margin-right:auto">
+        <div style="font-size:0.88rem;color:var(--text2);margin-bottom:16px">Click the cells you saw lit!</div>
+        <div class="mem-grid mem-grid-${gridSize}" style="width:${gridSize*60+gridSize*8}px;margin:0 auto 16px">${Array(n).fill(0).map((_,i)=>`<div class="mem-cell" data-idx="${i}" style="width:60px;height:60px"></div>`).join('')}</div>
+        <button class="btn-primary" id="mem-submit" style="margin-top:12px">Submit →</button>
+      </div>`;
+      
     qsa('.mem-cell[data-idx]').forEach(cell=>{
       cell.onclick=()=>{
         const idx=+cell.dataset.idx;
@@ -1822,123 +1871,467 @@ function initMemoryTest(arena){
         else{selected.push(idx);cell.classList.add('selected');}
       };
     });
+    
     el('mem-submit').onclick=()=>{
       let hits=0,misses=0,falses=0;
       qsa('.mem-cell[data-idx]').forEach(cell=>{
         const idx=+cell.dataset.idx;
         const wasList=litCells.includes(idx);
         const wasSelected=selected.includes(idx);
-        if(wasList&&wasSelected){hits++;cell.classList.add('correct');}
-        else if(wasList&&!wasSelected){misses++;cell.classList.add('lit');}
-        else if(!wasList&&wasSelected){falses++;cell.classList.add('wrong');}
+        if(wasList&&wasSelected){hits++;cell.className='mem-cell correct';}
+        else if(wasList&&!wasSelected){misses++;cell.className='mem-cell lit';}
+        else if(!wasList&&wasSelected){falses++;cell.className='mem-cell wrong';}
       });
+      
       const roundAcc=Math.round(hits/(litCells.length+falses)*100);
       if(roundAcc>=70)correct++;else wrong++;
-      setTimeout(()=>{
+      
+      addTestTimeout(()=>{
         level++;
-        if(level>totalRounds){finishMemoryTest(correct,wrong,totalRounds);}
-        else{startGridPhase();}
+        if(level>totalRounds){
+          finishGridRecall(correct,wrong,totalRounds);
+        } else {
+          if(level === 2) gridSize = 3;
+          if(level === 3) gridSize = 4;
+          startGridPhase();
+        }
       },1500);
     };
   }
+  
+  startGridPhase();
 }
 
-function finishMemoryTest(correct,wrong,total){
+function finishGridRecall(correct,wrong,total){
   const accuracy=Math.round(correct/total*100);
   const score=Math.round(accuracy*0.8+Math.min(correct*10,20));
-  saveTestResult('memory',clamp(score,0,100),accuracy,null,correct,wrong,{correct,wrong,total});
+  saveTestResult('memory',clamp(score,0,100),accuracy,null,correct,wrong,{mode:'Grid Recall',correct,wrong,total});
   showTestResult('memory',clamp(score,0,100),accuracy,[
     {val:`${correct}/${total}`,lbl:'Correct'},{val:`${accuracy}%`,lbl:'Accuracy'},{val:wrong,lbl:'Missed'}
   ]);
 }
 
+function runSequenceMemoryTest(arena){
+  let sequence=[],userSeq=[],level=1,correct=0;
+  
+  function initSimonScreen(){
+    arena.innerHTML=`
+      <div class="test-arena-header">
+        <div class="test-arena-name">🧠 Sequence Memory</div>
+        <div class="test-arena-score" id="simon-level">Level ${level}</div>
+      </div>
+      <div style="text-align:center;margin-top:20px;width:100%;max-width:380px;margin-left:auto;margin-right:auto">
+        <div style="font-size:0.88rem;color:var(--text2);margin-bottom:20px" id="simon-status">Watch the sequence!</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;width:200px;margin:0 auto 20px">
+          <button class="seq-btn seq-red" data-idx="0" style="width:90px;height:90px;background:rgba(255,71,87,0.1);border-color:rgba(255,71,87,0.3);border-radius:12px"></button>
+          <button class="seq-btn seq-blue" data-idx="1" style="width:90px;height:90px;background:rgba(0,212,255,0.1);border-color:rgba(0,212,255,0.3);border-radius:12px"></button>
+          <button class="seq-btn seq-green" data-idx="2" style="width:90px;height:90px;background:rgba(0,255,136,0.1);border-color:rgba(0,255,136,0.3);border-radius:12px"></button>
+          <button class="seq-btn seq-yellow" data-idx="3" style="width:90px;height:90px;background:rgba(251,191,36,0.1);border-color:rgba(251,191,36,0.3);border-radius:12px"></button>
+        </div>
+      </div>`;
+      
+    addTestTimeout(playSequence, 1000);
+  }
+
+  function playSequence(){
+    userSeq=[];
+    sequence.push(rnd(0,3));
+    el('simon-level').textContent=`Level ${level}`;
+    el('simon-status').textContent=`Watch closely…`;
+    el('simon-status').style.color='var(--cyan)';
+    
+    setButtonsClickable(false);
+    
+    let i=0;
+    const playTimer=addTestInterval(()=>{
+      if(i>=sequence.length){
+        clearInterval(playTimer);
+        if(state.testIntervals) state.testIntervals = state.testIntervals.filter(x => x !== playTimer);
+        el('simon-status').textContent=`Your turn!`;
+        el('simon-status').style.color='var(--green)';
+        setButtonsClickable(true);
+        return;
+      }
+      flashButton(sequence[i]);
+      i++;
+    }, 700);
+  }
+
+  function flashButton(idx){
+    const colors=['red','blue','green','yellow'];
+    const b=qs(`.seq-${colors[idx]}`, arena);
+    if(b){
+      b.classList.add('active');
+      addTestTimeout(()=>b.classList.remove('active'), 400);
+    }
+  }
+
+  function setButtonsClickable(enabled){
+    qsa('.seq-btn', arena).forEach(btn=>{
+      btn.disabled = !enabled;
+      if(enabled){
+        btn.style.cursor='pointer';
+        btn.onclick=()=>{
+          const idx=+btn.dataset.idx;
+          flashButton(idx);
+          userSeq.push(idx);
+          checkInput(userSeq.length-1);
+        };
+      } else {
+        btn.style.cursor='default';
+        btn.onclick=null;
+      }
+    });
+  }
+
+  function checkInput(index){
+    if(userSeq[index]!==sequence[index]){
+      setButtonsClickable(false);
+      el('simon-status').textContent=`Wrong sequence!`;
+      el('simon-status').style.color='var(--red)';
+      addTestTimeout(()=>{
+        const maxLevel = level;
+        const accuracy = Math.round((correct / Math.max(1, sequence.length)) * 100);
+        const score = clamp(maxLevel * 10, 0, 100);
+        saveTestResult('memory', score, accuracy, null, correct, 1, {mode:'Sequence Memory',maxLevel});
+        showTestResult('memory', score, accuracy, [
+          {val:maxLevel,lbl:'Level Reached'},{val:`${accuracy}%`,lbl:'Precision'},{val:correct,lbl:'Steps Correct'}
+        ]);
+      }, 1200);
+      return;
+    }
+    
+    if(userSeq.length===sequence.length){
+      correct++;
+      level++;
+      setButtonsClickable(false);
+      el('simon-status').textContent=`Correct!`;
+      el('simon-status').style.color='var(--green)';
+      addTestTimeout(playSequence, 1000);
+    }
+  }
+
+  initSimonScreen();
+}
+
+function runWordMemoryTest(arena){
+  const WORD_POOL=[
+    'apple', 'river', 'mountain', 'shadow', 'rocket', 'forest', 'breeze', 'copper', 
+    'hammer', 'pillow', 'castle', 'magnet', 'jungle', 'planet', 'anchor', 'ticket', 
+    'velvet', 'meadow', 'bubble', 'mirror', 'fossil', 'pocket', 'candle', 'ribbon', 
+    'winter', 'silver', 'butter', 'engine', 'coffee', 'saddle', 'puzzle', 'temple', 
+    'orange', 'guitar', 'pencil', 'spider', 'circle', 'banana', 'hazard', 'window'
+  ];
+  
+  const shuffled=[...WORD_POOL].sort(()=>Math.random()-0.5);
+  const targets=shuffled.slice(0,10);
+  const distractors=shuffled.slice(10,16);
+  
+  let currentIdx=0;
+  
+  function showNextWord(){
+    if(currentIdx >= targets.length){
+      showWordRecallPhase();
+      return;
+    }
+    arena.innerHTML=`
+      <div class="test-arena-header">
+        <div class="test-arena-name">🧠 Word Recognition</div>
+        <div class="test-arena-score">Word ${currentIdx+1}/10</div>
+      </div>
+      <div style="text-align:center;margin-top:40px;width:100%;max-width:380px;margin-left:auto;margin-right:auto">
+        <div style="font-size:0.88rem;color:var(--text2);margin-bottom:28px">Memorize this word!</div>
+        <div style="font-family:'Syne',sans-serif;font-size:2.8rem;font-weight:800;color:var(--cyan);margin-bottom:32px;letter-spacing:-0.01em">${targets[currentIdx]}</div>
+        <div class="prog-track" style="max-width:200px;margin:0 auto"><div class="prog-fill" id="word-timer-bar" style="width:100%;transition:width 1.5s linear"></div></div>
+      </div>`;
+      
+    requestAnimationFrame(()=>{
+      const bar=el('word-timer-bar');
+      if(bar) bar.style.width='0%';
+    });
+    
+    currentIdx++;
+    addTestTimeout(showNextWord, 1500);
+  }
+
+  function showWordRecallPhase(){
+    const choices=[...targets, ...distractors].sort(()=>Math.random()-0.5);
+    const selected=[];
+    
+    function renderWordGrid(){
+      arena.innerHTML=`
+        <div class="test-arena-header">
+          <div class="test-arena-name">🧠 Word Recognition</div>
+          <div class="test-arena-score" id="sel-count">Selected: 0/10</div>
+        </div>
+        <div style="text-align:center;margin-top:20px;width:100%;max-width:440px;margin-left:auto;margin-right:auto">
+          <div style="font-size:0.88rem;color:var(--text2);margin-bottom:16px">Select the 10 words you memorized!</div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:20px">
+            ${choices.map((w,i)=>`<button class="btn-sm word-choice" data-word="${w}" style="padding:10px 4px;font-size:0.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${w}</button>`).join('')}
+          </div>
+          <button class="btn-primary" id="btn-word-submit" disabled style="margin-top:4px">Verify Answers</button>
+        </div>`;
+        
+      qsa('.word-choice', arena).forEach(btn=>{
+        btn.onclick=()=>{
+          const word = btn.dataset.word;
+          if(selected.includes(word)){
+            selected.splice(selected.indexOf(word), 1);
+            btn.classList.remove('active-f');
+          } else {
+            if(selected.length>=10) return;
+            selected.push(word);
+            btn.classList.add('active-f');
+          }
+          el('sel-count').textContent=`Selected: ${selected.length}/10`;
+          el('btn-word-submit').disabled = selected.length < 10;
+        };
+      });
+      
+      el('btn-word-submit').onclick=()=>{
+        let correctCount=0;
+        qsa('.word-choice', arena).forEach(btn=>{
+          const word = btn.dataset.word;
+          const wasSelected = selected.includes(word);
+          const wasTarget = targets.includes(word);
+          
+          btn.style.pointerEvents = 'none';
+          
+          if(wasTarget && wasSelected){
+            correctCount++;
+            btn.style.borderColor = 'var(--green)';
+            btn.style.color = 'var(--green)';
+            btn.style.background = 'rgba(0,255,136,0.1)';
+          } else if(!wasTarget && wasSelected){
+            btn.style.borderColor = 'var(--red)';
+            btn.style.color = 'var(--red)';
+            btn.style.background = 'rgba(255,71,87,0.1)';
+          } else if(wasTarget && !wasSelected){
+            btn.style.border = '1px dashed var(--cyan)';
+            btn.style.color = 'var(--cyan)';
+          }
+        });
+        
+        const accuracy = Math.round(correctCount / 10 * 100);
+        const score = accuracy;
+        const wrongCount = 10 - correctCount;
+        
+        addTestTimeout(()=>{
+          saveTestResult('memory', score, accuracy, null, correctCount, wrongCount, {mode:'Word Recognition',correctCount,wrongCount});
+          showTestResult('memory', score, accuracy, [
+            {val:`${correctCount}/10`,lbl:'Recalled'},{val:`${accuracy}%`,lbl:'Accuracy'},{val:wrongCount,lbl:'Missed'}
+          ]);
+        }, 2500);
+      };
+    }
+    
+    renderWordGrid();
+  }
+
+  showNextWord();
+}
+
 // ── ATTENTION TEST ───────────────────────────────────────────────
 function initAttentionTest(arena){
-  let hits=0,misses=0,duration=45,elapsed=0,timerInterval=null,spawnInterval=null;
+  let hits=0,misses=0,duration=45,elapsed=0;
+  
   arena.innerHTML=`
     <div class="test-arena-header">
       <div class="test-arena-name">🎯 Attention Test</div>
       <div class="test-arena-score" id="att-timer">${duration}s</div>
     </div>
-    <div style="text-align:center;margin-top:8px">
-      <div class="att-score-live" id="att-score">Hits: 0 | Misses: 0</div>
-      <div style="font-size:0.78rem;color:var(--text2);margin-bottom:10px">Click the ⭐ stars, avoid the ✕ distractors!</div>
-      <div class="att-arena" id="att-arena"></div>
+    <div style="text-align:center;margin-top:8px;position:relative;width:100%">
+      <div class="att-score-live" id="att-score">Score: 0 | Hits: 0 | Misses: 0</div>
+      <div style="font-size:0.78rem;color:var(--text2);margin-bottom:10px">Click the ⭐ stars (+10), avoid the ✕ distractors (-5)!</div>
+      <div class="att-arena" id="att-arena" style="position:relative;height:350px;border-radius:14px;border:1px solid var(--border);background:rgba(0,0,0,0.2);overflow:hidden;cursor:crosshair"></div>
     </div>`;
 
   const attArena=el('att-arena');
+  let currentScore=0;
+
+  function showFloatingIndicator(x, y, text, color) {
+    const ind = document.createElement('div');
+    ind.style.position = 'absolute';
+    ind.style.left = `${x}px`;
+    ind.style.top = `${y}px`;
+    ind.style.color = color;
+    ind.style.fontSize = '0.95rem';
+    ind.style.fontWeight = 'bold';
+    ind.style.fontFamily = "'DM Mono', monospace";
+    ind.style.pointerEvents = 'none';
+    ind.style.zIndex = '10';
+    ind.style.transform = 'translate(-50%, -50%)';
+    ind.style.animation = 'floatUpFade 0.8s ease-out forwards';
+    ind.textContent = text;
+    
+    if (!document.getElementById('att-float-style')) {
+      const style = document.createElement('style');
+      style.id = 'att-float-style';
+      style.textContent = `@keyframes floatUpFade { 
+        0% { transform: translate(-50%, -50%) translateY(0); opacity: 1; }
+        100% { transform: translate(-50%, -50%) translateY(-35px); opacity: 0; }
+      }`;
+      document.head.appendChild(style);
+    }
+    
+    attArena.appendChild(ind);
+    addTestTimeout(() => ind.remove(), 800);
+  }
+
+  attArena.onclick=(e)=>{
+    const rect = attArena.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    
+    misses++;
+    currentScore = Math.max(0, currentScore - 2);
+    showFloatingIndicator(x, y, '-2', 'var(--red)');
+    el('att-score').textContent=`Score: ${currentScore} | Hits: ${hits} | Misses: ${misses}`;
+  };
 
   function spawnTarget(){
+    if(!state.activeTest || state.activeTest.type !== 'attention') return;
     const isTarget=Math.random()>0.35;
     const div=document.createElement('div');
     div.className='att-target'+(isTarget?'':' distractor');
     const size=isTarget?44:36;
-    div.style.cssText=`width:${size}px;height:${size}px;left:${rnd(5,90)}%;top:${rnd(10,85)}%;transform:translate(-50%,-50%);background:${isTarget?'rgba(0,212,255,0.15)':'rgba(255,71,87,0.12)'};border:1.5px solid ${isTarget?'rgba(0,212,255,0.5)':'rgba(255,71,87,0.4)'};border-radius:50%`;
+    div.style.cssText=`width:${size}px;height:${size}px;left:${rnd(8,92)}%;top:${rnd(10,90)}%;transform:translate(-50%,-50%);background:${isTarget?'rgba(0,212,255,0.18)':'rgba(255,71,87,0.12)'};border:1.5px solid ${isTarget?'rgba(0,212,255,0.6)':'rgba(255,71,87,0.4)'};border-radius:50%;position:absolute;display:flex;align-items:center;justify-content:center;font-size:1.2rem;cursor:pointer;user-select:none;transition:transform 0.1s`;
     div.textContent=isTarget?'⭐':'✕';
+    
     div.onclick=(e)=>{
       e.stopPropagation();
-      if(isTarget){hits++;div.style.transform='translate(-50%,-50%) scale(1.3)';div.style.opacity='0';setTimeout(()=>div.remove(),200);}
-      else{misses++;div.style.background='rgba(255,71,87,0.3)';setTimeout(()=>div.remove(),300);}
-      el('att-score').textContent=`Hits: ${hits} | Misses: ${misses}`;
+      const rect = attArena.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      
+      if(isTarget){
+        hits++;
+        currentScore += 10;
+        showFloatingIndicator(x, y, '+10', 'var(--green)');
+        div.style.transform='translate(-50%,-50%) scale(1.3)';
+        div.style.opacity='0';
+        div.style.pointerEvents='none';
+        addTestTimeout(()=>div.remove(),200);
+      } else {
+        misses++;
+        currentScore = Math.max(0, currentScore - 5);
+        showFloatingIndicator(x, y, '-5', 'var(--red)');
+        div.style.background='rgba(255,71,87,0.3)';
+        div.style.pointerEvents='none';
+        addTestTimeout(()=>div.remove(),300);
+      }
+      el('att-score').textContent=`Score: ${currentScore} | Hits: ${hits} | Misses: ${misses}`;
     };
+    
     attArena.appendChild(div);
-    setTimeout(()=>{if(div.parentNode){if(!div.classList.contains('distractor')&&div.parentNode)misses++;div.remove();el('att-score').textContent=`Hits: ${hits} | Misses: ${misses}`;}},2500);
+    
+    addTestTimeout(()=>{
+      if(div.parentNode){
+        if(isTarget){
+          misses++;
+          currentScore = Math.max(0, currentScore - 3);
+          el('att-score').textContent=`Score: ${currentScore} | Hits: ${hits} | Misses: ${misses}`;
+        }
+        div.remove();
+      }
+    },2500);
   }
 
-  timerInterval=setInterval(()=>{
+  const timerInterval = addTestInterval(()=>{
     elapsed++;
     const remaining=duration-elapsed;
     el('att-timer').textContent=`${remaining}s`;
-    if(elapsed>=duration){clearInterval(timerInterval);clearInterval(spawnInterval);finishAttentionTest(hits,misses,duration);}
+    if(elapsed>=duration){
+      clearInterval(timerInterval);
+      finishAttentionTest(hits,misses,currentScore,duration);
+    }
   },1000);
-  spawnInterval=setInterval(spawnTarget,700);
-  state.testTimer=timerInterval;
+  
+  const spawnTimer = addTestInterval(spawnTarget, 750);
 }
 
-function finishAttentionTest(hits,misses,duration){
+function finishAttentionTest(hits,misses,finalScore,duration){
   const total=hits+misses;
   const accuracy=total?Math.round(hits/total*100):0;
   const hitsPerMin=Math.round(hits/(duration/60));
-  const score=clamp(Math.round(accuracy*0.6+Math.min(hitsPerMin*2,40)),0,100);
+  const score=clamp(finalScore,0,100);
   saveTestResult('attention',score,accuracy,null,hits,misses,{hits,misses,duration,hitsPerMin});
   showTestResult('attention',score,accuracy,[
-    {val:hits,lbl:'Hits'},{val:`${accuracy}%`,lbl:'Accuracy'},{val:misses,lbl:'Misses'}
+    {val:hits,lbl:'Hits'},{val:`${accuracy}%`,lbl:'Accuracy'},{val:misses,lbl:'Misses/Missed'}
   ]);
 }
 
 // ── LOGIC TEST ───────────────────────────────────────────────────
-const LOGIC_QUESTIONS=[
-  {q:'2, 4, 8, 16, ?',ans:'32',opts:['24','30','32','36'],explain:'×2 each time'},
-  {q:'1, 1, 2, 3, 5, 8, ?',ans:'13',opts:['10','12','13','15'],explain:'Fibonacci'},
-  {q:'100, 90, 81, 73, ?',ans:'66',opts:['63','65','66','68'],explain:'-10,-9,-8,-7...'},
-  {q:'3, 9, 27, 81, ?',ans:'243',opts:['162','200','243','280'],explain:'×3 each time'},
-  {q:'2, 5, 10, 17, 26, ?',ans:'37',opts:['33','35','37','40'],explain:'+3,+5,+7,+9,+11...'},
-  {q:'50, 25, 12.5, ?',ans:'6.25',opts:['5','6','6.25','7'],explain:'÷2 each time'},
+const EASY_LOGIC=[
+  {q:'2, 4, 6, 8, ?',ans:'10',opts:['9','10','11','12'],explain:'+2 sequence'},
+  {q:'5, 10, 15, 20, ?',ans:'25',opts:['22','24','25','30'],explain:'+5 sequence'},
+  {q:'10, 9, 8, 7, ?',ans:'6',opts:['5','6','7','8'],explain:'-1 sequence'},
+  {q:'7, 14, 21, 28, ?',ans:'35',opts:['32','35','38','42'],explain:'+7 sequence'},
+  {q:'3, 6, 9, 12, ?',ans:'15',opts:['14','15','16','18'],explain:'+3 sequence'},
+  {q:'20, 18, 16, 14, ?',ans:'12',opts:['10','11','12','13'],explain:'-2 sequence'},
+  {q:'1, 3, 5, 7, ?',ans:'9',opts:['8','9','10','11'],explain:'+2 odd sequence'}
+];
+
+const MEDIUM_LOGIC=[
+  {q:'2, 4, 8, 16, ?',ans:'32',opts:['24','30','32','36'],explain:'×2 sequence'},
+  {q:'3, 9, 27, 81, ?',ans:'243',opts:['162','200','243','280'],explain:'×3 sequence'},
+  {q:'100, 90, 81, 73, ?',ans:'66',opts:['63','65','66','68'],explain:'-10, -9, -8, -7…'},
+  {q:'10, 8, 11, 9, 12, ?',ans:'10',opts:['8','10','13','15'],explain:'-2, +3 alternating'},
   {q:'1, 4, 9, 16, 25, ?',ans:'36',opts:['30','35','36','49'],explain:'Perfect squares'},
-  {q:'7, 14, 21, 28, ?',ans:'35',opts:['32','35','38','42'],explain:'+7 (multiples of 7)'},
-  {q:'3, 6, 12, 24, ?',ans:'48',opts:['36','42','48','56'],explain:'×2 each time'},
-  {q:'10, 8, 11, 9, 12, ?',ans:'10',opts:['8','10','13','15'],explain:'-2,+3,-2,+3...'}
+  {q:'2, 5, 10, 17, 26, ?',ans:'37',opts:['33','35','37','40'],explain:'n^2 + 1 sequence'},
+  {q:'8, 12, 18, 26, ?',ans:'36',opts:['34','35','36','38'],explain:'+4, +6, +8, +10 difference'}
+];
+
+const HARD_LOGIC=[
+  {q:'1, 1, 2, 3, 5, 8, ?',ans:'13',opts:['10','12','13','15'],explain:'Fibonacci sequence'},
+  {q:'50, 25, 12.5, ?',ans:'6.25',opts:['5','6','6.25','7'],explain:'÷2 sequence'},
+  {q:'2, 3, 5, 7, 11, ?',ans:'13',opts:['12','13','15','17'],explain:'Prime numbers'},
+  {q:'1, 2, 6, 24, ?',ans:'120',opts:['96','100','120','144'],explain:'Factorial (n!)'},
+  {q:'3, 5, 9, 17, ?',ans:'33',opts:['29','31','33','35'],explain:'2^n + 1 sequence'},
+  {q:'0, 7, 26, 63, ?',ans:'124',opts:['99','120','124','125'],explain:'n^3 - 1 sequence'},
+  {q:'2, 6, 12, 20, 30, ?',ans:'42',opts:['36','40','42','44'],explain:'n*(n+1) sequence'}
 ];
 
 function initLogicTest(arena){
   let qIdx=0,correct=0,wrong=0,total=6,difficulty=1,answered=false;
-  const shuffled=[...LOGIC_QUESTIONS].sort(()=>Math.random()-0.5);
-  let timeLeft=20,timerInterval=null;
+  let consecutiveCorrect=0;
+  
+  const easyPool = [...EASY_LOGIC].sort(()=>Math.random()-0.5);
+  const medPool = [...MEDIUM_LOGIC].sort(()=>Math.random()-0.5);
+  const hardPool = [...HARD_LOGIC].sort(()=>Math.random()-0.5);
+  
+  let easyIdx=0, medIdx=0, hardIdx=0;
+  let timeLeft=20, timerInterval=null;
 
   function showQuestion(){
     if(qIdx>=total){finishLogicTest(correct,wrong,total);return;}
     answered=false;
     clearInterval(timerInterval);
-    timeLeft=Math.max(10,20-difficulty*2);
-    const q=shuffled[qIdx%shuffled.length];
+    
+    timeLeft=difficulty===1?20:difficulty===2?15:10;
+    
+    let q;
+    if(difficulty===3 && hardIdx < hardPool.length){
+      q = hardPool[hardIdx++];
+    } else if(difficulty===2 && medIdx < medPool.length){
+      q = medPool[medIdx++];
+    } else {
+      q = easyPool[easyIdx++];
+    }
+    
+    if(!q){
+      q = [...EASY_LOGIC, ...MEDIUM_LOGIC, ...HARD_LOGIC][rnd(0, 20)];
+    }
+    
     const shuffledOpts=[...q.opts].sort(()=>Math.random()-0.5);
+    
     arena.innerHTML=`
       <div class="test-arena-header">
         <div class="test-arena-name">🔢 Logic Reasoning</div>
         <div class="test-arena-score" id="logic-timer">${timeLeft}s</div>
       </div>
-      <div style="text-align:center;margin-top:20px;width:100%;max-width:420px">
-        <div style="font-size:0.7rem;color:var(--text3);letter-spacing:0.1em;text-transform:uppercase;font-family:'DM Mono',monospace;margin-bottom:8px">Question ${qIdx+1} of ${total}</div>
+      <div style="text-align:center;margin-top:20px;width:100%;max-width:420px;margin-left:auto;margin-right:auto">
+        <div style="font-size:0.7rem;color:var(--text3);letter-spacing:0.1em;text-transform:uppercase;font-family:'DM Mono',monospace;margin-bottom:8px">Question ${qIdx+1} of ${total} (Diff: Lvl ${difficulty})</div>
         <div class="logic-pattern">${q.q}</div>
         <div class="logic-sub">What comes next?</div>
         <div class="logic-options">${shuffledOpts.map(o=>`<button class="logic-opt" data-opt="${o}">${o}</button>`).join('')}</div>
@@ -1946,21 +2339,46 @@ function initLogicTest(arena){
           <div class="prog-track" style="max-width:300px;margin:0 auto"><div class="prog-fill" id="logic-time-bar" style="width:100%;transition:width ${timeLeft}s linear"></div></div>
         </div>
       </div>`;
+      
     requestAnimationFrame(()=>{const bar=el('logic-time-bar');if(bar)bar.style.width='0%';});
+    
     qsa('.logic-opt').forEach(btn=>{
       btn.onclick=()=>{
         if(answered)return;answered=true;clearInterval(timerInterval);
         const isCorrect=btn.dataset.opt===q.ans;
         btn.classList.add(isCorrect?'correct':'wrong');
         if(!isCorrect)qsa('.logic-opt').forEach(b=>{if(b.dataset.opt===q.ans)b.classList.add('reveal');});
-        if(isCorrect){correct++;if(correct%2===0)difficulty=Math.min(difficulty+1,4);}
-        else{wrong++;difficulty=Math.max(difficulty-1,1);}
-        qIdx++;setTimeout(showQuestion,1200);
+        
+        if(isCorrect){
+          correct++;
+          consecutiveCorrect++;
+          if(consecutiveCorrect>=2){
+            difficulty=Math.min(difficulty+1,3);
+            consecutiveCorrect=0;
+          }
+        } else {
+          wrong++;
+          consecutiveCorrect=0;
+          difficulty=Math.max(difficulty-1,1);
+        }
+        
+        qIdx++;
+        addTestTimeout(showQuestion,1200);
       };
     });
-    timerInterval=setInterval(()=>{
+    
+    timerInterval=addTestInterval(()=>{
       timeLeft--;el('logic-timer').textContent=`${timeLeft}s`;
-      if(timeLeft<=0&&!answered){answered=true;clearInterval(timerInterval);wrong++;qIdx++;setTimeout(showQuestion,400);}
+      if(timeLeft<=0&&!answered){
+        answered=true;
+        clearInterval(timerInterval);
+        wrong++;
+        consecutiveCorrect=0;
+        difficulty=Math.max(difficulty-1,1);
+        qIdx++;
+        qsa('.logic-opt').forEach(b=>{if(b.dataset.opt===q.ans)b.classList.add('reveal');});
+        addTestTimeout(showQuestion,1500);
+      }
     },1000);
   }
   showQuestion();
@@ -1976,7 +2394,7 @@ function finishLogicTest(correct,wrong,total){
 }
 
 // ── PROBLEM SOLVING TEST ─────────────────────────────────────────
-const PROBLEMS=[
+const PROBLEMS_POOL=[
   {q:'If a train travels 60 km in 45 minutes, what is its speed in km/h?',ans:'80',opts:['70','75','80','90']},
   {q:'A rectangle has area 48 m². If width = 6m, what is the perimeter?',ans:'28m',opts:['22m','28m','32m','36m']},
   {q:'3 workers finish a job in 12 days. How many days for 9 workers?',ans:'4',opts:['3','4','5','6']},
@@ -1984,54 +2402,84 @@ const PROBLEMS=[
   {q:'A shop sells apples at 3 for $2. Cost of 15 apples?',ans:'$10',opts:['$8','$9','$10','$12']},
   {q:'What percentage of 80 is 20?',ans:'25%',opts:['20%','25%','30%','40%']},
   {q:'Average of 12, 18, 24, 30, 36 is?',ans:'24',opts:['20','22','24','26']},
-  {q:'If a cube has side 4cm, what is its volume?',ans:'64',opts:['48','60','64','72']}
+  {q:'If a cube has side 4cm, what is its volume?',ans:'64',opts:['48','60','64','72']},
+  {q:'A clock reads 3:15. What is the angle between the hour and minute hand?',ans:'7.5°',opts:['0°','7.5°','15°','22.5°']},
+  {q:'If you toss two fair coins, what is the probability of getting at least one head?',ans:'75%',opts:['25%','50%','75%','100%']},
+  {q:'A basket has 5 red and 3 green apples. If you pick one, what is the probability it is green?',ans:'3/8',opts:['1/3','3/8','1/2','5/8']},
+  {q:'Solve for y: 3y - 7 = y + 5.',ans:'6',opts:['4','5','6','8']},
+  {q:'A box has 24 chocolates. If you eat 25% of them, how many are left?',ans:'18',opts:['6','12','16','18']},
+  {q:'If a laptop is discounted by 20% and costs $800, what was its original price?',ans:'$1000',opts:['$900','$960','$1000','$1200']},
+  {q:'A father is 4x as old as his son. In 20 years, he will be 2x as old. How old is the son now?',ans:'10',opts:['5','8','10','12']}
 ];
 
 function initProblemTest(arena){
   let qIdx=0,correct=0,wrong=0,total=5,timeLeft=30,timerInterval=null,answered=false;
-  const shuffled=[...PROBLEMS].sort(()=>Math.random()-0.5);
+  const shuffled=[...PROBLEMS_POOL].sort(()=>Math.random()-0.5);
+  let totalTimeUsed=0;
 
   function showProblem(){
-    if(qIdx>=total){finishProblemTest(correct,wrong,total);return;}
-    answered=false;clearInterval(timerInterval);timeLeft=30;
-    const p=shuffled[qIdx%shuffled.length];
+    if(qIdx>=total){finishProblemTest(correct,wrong,total,totalTimeUsed);return;}
+    answered=false;
+    clearInterval(timerInterval);
+    timeLeft=30;
+    const p=shuffled[qIdx];
     const shuffledOpts=[...p.opts].sort(()=>Math.random()-0.5);
+    
     arena.innerHTML=`
       <div class="test-arena-header">
         <div class="test-arena-name">🧩 Problem Solving</div>
         <div class="test-arena-score" id="prob-timer">${timeLeft}s</div>
       </div>
-      <div style="text-align:center;margin-top:20px;width:100%;max-width:420px">
+      <div style="text-align:center;margin-top:20px;width:100%;max-width:420px;margin-left:auto;margin-right:auto">
         <div style="font-size:0.7rem;color:var(--text3);letter-spacing:0.1em;text-transform:uppercase;font-family:'DM Mono',monospace;margin-bottom:10px">Problem ${qIdx+1} of ${total}</div>
-        <div style="background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:20px;font-size:0.95rem;color:var(--text);line-height:1.7">${p.q}</div>
+        <div style="background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:20px;font-size:0.95rem;color:var(--text);line-height:1.7;text-align:left">${p.q}</div>
         <div class="logic-options">${shuffledOpts.map(o=>`<button class="logic-opt" data-opt="${o}">${o}</button>`).join('')}</div>
         <div style="margin-top:14px"><div class="prog-track" style="max-width:300px;margin:0 auto"><div class="prog-fill" id="prob-time-bar" style="width:100%;transition:width ${timeLeft}s linear"></div></div></div>
       </div>`;
+      
     requestAnimationFrame(()=>{const bar=el('prob-time-bar');if(bar)bar.style.width='0%';});
+    
+    const startTime=performance.now();
+    
     qsa('.logic-opt').forEach(btn=>{
       btn.onclick=()=>{
         if(answered)return;answered=true;clearInterval(timerInterval);
+        const timeUsed=Math.round((performance.now()-startTime)/1000);
+        totalTimeUsed+=timeUsed;
         const isCorrect=btn.dataset.opt===p.ans;
         btn.classList.add(isCorrect?'correct':'wrong');
         if(!isCorrect)qsa('.logic-opt').forEach(b=>{if(b.dataset.opt===p.ans)b.classList.add('reveal');});
+        
         if(isCorrect)correct++;else wrong++;
-        qIdx++;setTimeout(showProblem,1400);
+        qIdx++;
+        addTestTimeout(showProblem,1500);
       };
     });
-    timerInterval=setInterval(()=>{
+    
+    timerInterval=addTestInterval(()=>{
       timeLeft--;el('prob-timer').textContent=`${timeLeft}s`;
-      if(timeLeft<=0&&!answered){answered=true;clearInterval(timerInterval);wrong++;qIdx++;setTimeout(showProblem,400);}
+      if(timeLeft<=0&&!answered){
+        answered=true;
+        clearInterval(timerInterval);
+        wrong++;
+        totalTimeUsed+=30;
+        qIdx++;
+        qsa('.logic-opt').forEach(b=>{if(b.dataset.opt===p.ans)b.classList.add('reveal');});
+        addTestTimeout(showProblem,1500);
+      }
     },1000);
   }
   showProblem();
 }
 
-function finishProblemTest(correct,wrong,total){
+function finishProblemTest(correct,wrong,total,timeUsed){
   const accuracy=Math.round(correct/total*100);
-  const score=clamp(Math.round(accuracy*0.85+(correct/total)*15),0,100);
-  saveTestResult('problem',score,accuracy,null,correct,wrong,{correct,wrong,total});
+  const avgTime = timeUsed / Math.max(1, correct);
+  const speedBonus = correct > 0 ? clamp(Math.round((30 - avgTime) * 0.5), 0, 15) : 0;
+  const score=clamp(Math.round(accuracy*0.85 + speedBonus),0,100);
+  saveTestResult('problem',score,accuracy,null,correct,wrong,{correct,wrong,total,timeUsed});
   showTestResult('problem',score,accuracy,[
-    {val:`${correct}/${total}`,lbl:'Solved'},{val:`${accuracy}%`,lbl:'Accuracy'},{val:wrong,lbl:'Failed'}
+    {val:`${correct}/${total}`,lbl:'Solved'},{val:`${accuracy}%`,lbl:'Accuracy'},{val:`${timeUsed}s`,lbl:'Time Taken'}
   ]);
 }
 
@@ -2558,6 +3006,12 @@ el('modal-backdrop').addEventListener('click',e=>{if(e.target===el('modal-backdr
 // ── PUBLIC API ───────────────────────────────────────────────────
 window.App={
   startTest,exitTest,deleteGoal,removeDomain,adminDelete,viewUserDetail,
+  startMemorySubTest(mode){
+    const arena = el('test-arena');
+    if(mode === 'grid') runGridMemoryTest(arena);
+    else if(mode === 'seq') runSequenceMemoryTest(arena);
+    else if(mode === 'word') runWordMemoryTest(arena);
+  },
   downloadScript(platform){
     const content=platform==='windows'?`# CogniTrack Windows Tracker\n# Run as background task\nwhile($true){Start-Sleep 30}`:
       `#!/bin/bash\n# CogniTrack macOS Tracker\nwhile true; do sleep 30; done`;
