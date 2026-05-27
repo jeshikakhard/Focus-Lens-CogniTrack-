@@ -1,0 +1,7 @@
+flask
+flask-sqlalchemy
+flask-cors
+pyjwt
+scikit-learn
+numpy
+werkzeug

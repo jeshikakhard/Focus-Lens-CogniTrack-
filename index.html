@@ -1108,6 +1108,7 @@ const CONFIG = {
   ADMIN_EMAILS: ['admin@cognitrack.app','demo@cognitrack.app'],
   SYNC_INTERVAL: 30000
 };
+const API_BASE = 'http://localhost:5000/api';
 
 let _booted = false;
 let _canvasRunning = false;
@@ -1322,15 +1323,43 @@ async function doSignIn(){
   const errEl=el('signin-error');
   errEl.classList.remove('show');
   if(!email||!pass){errEl.textContent='Enter email and password.';errEl.classList.add('show');return;}
+  
+  // Try server authentication first
+  try {
+    const res = await fetch(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: pass })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      sessionStorage.setItem('ct_token', data.token);
+      sessionStorage.setItem(KEYS.SESSION, JSON.stringify(data.user));
+      state.user = data.user;
+      bootApp();
+      toast(`Signed in online! Welcome, ${data.user.name.split(' ')[0]} ✦`, 'success');
+      return;
+    } else {
+      const err = await res.json();
+      errEl.textContent = err.error || 'Invalid credentials.';
+      errEl.classList.add('show');
+      return;
+    }
+  } catch (e) {
+    console.warn("Backend offline, attempting offline sign-in.", e);
+  }
+
+  // Offline fallback
   const user=D.users[email];
-  if(!user){errEl.textContent='No account found with that email.';errEl.classList.add('show');return;}
+  if(!user){errEl.textContent='No account found (server is offline).';errEl.classList.add('show');return;}
   const hash=await hashPw(pass);
   if(hash!==user.hash){errEl.textContent='Incorrect password.';errEl.classList.add('show');return;}
   user.lastActive=Date.now();save();
+  sessionStorage.removeItem('ct_token');
   sessionStorage.setItem(KEYS.SESSION,JSON.stringify(user));
   state.user=user;
   bootApp();
-  toast(`Welcome back, ${user.name.split(' ')[0]}! ✦`,'success');
+  toast(`Signed in offline (Local Mode) ✦`,'info');
 }
 async function doRegister(){
   const name=el('reg-name').value.trim();
@@ -1342,13 +1371,46 @@ async function doRegister(){
   if(!name){errEl.textContent='Enter your name.';errEl.classList.add('show');return;}
   if(!email||!/\S+@\S+\.\S+/.test(email)){errEl.textContent='Enter a valid email.';errEl.classList.add('show');return;}
   if(pass.length<8){errEl.textContent='Password must be at least 8 characters.';errEl.classList.add('show');return;}
+
+  // Try server registration first
+  try {
+    const res = await fetch(`${API_BASE}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, name, password: pass, goal })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      sessionStorage.setItem('ct_token', data.token);
+      sessionStorage.setItem(KEYS.SESSION, JSON.stringify(data.user));
+      
+      const demoHash = await hashPw(pass);
+      D.users[email] = { email, name, goal, hash: demoHash, role: data.user.role, createdAt: Date.now(), lastActive: Date.now() };
+      save();
+
+      state.user = data.user;
+      bootApp();
+      toast(`Account created online! Welcome, ${name.split(' ')[0]} 🎉`, 'success');
+      return;
+    } else {
+      const err = await res.json();
+      errEl.textContent = err.error || 'Registration failed.';
+      errEl.classList.add('show');
+      return;
+    }
+  } catch (e) {
+    console.warn("Backend offline, attempting offline registration.", e);
+  }
+
+  // Offline registration fallback
   if(D.users[email]){errEl.textContent='An account with that email already exists.';errEl.classList.add('show');return;}
   const hash=await hashPw(pass);
   const user={email,name,goal,hash,role:CONFIG.ADMIN_EMAILS.includes(email)?'admin':'member',createdAt:Date.now(),lastActive:Date.now()};
   D.users[email]=user;save();
+  sessionStorage.removeItem('ct_token');
   sessionStorage.setItem(KEYS.SESSION,JSON.stringify(user));
   state.user=user;bootApp();
-  toast(`Account created! Welcome, ${name.split(' ')[0]} 🎉`,'success');
+  toast(`Account created locally (Offline Mode) 🎉`,'info');
 }
 function doLogout(){
   if(state.tracking)stopTracking();
@@ -2750,7 +2812,7 @@ function finishProblemTest(correct,wrong,total,timeUsed){
 }
 
 // ── AI INSIGHTS ──────────────────────────────────────────────────
-function renderAIInsights(){
+async function renderAIInsights(){
   const results=getUserTestResults();
   const container=el('ai-insights-content');
   if(!results.length){
@@ -2764,7 +2826,6 @@ function renderAIInsights(){
     return;
   }
 
-  // Trend analysis (simple linear regression)
   function linearTrend(points){
     if(points.length<2)return 0;
     const n=points.length;
@@ -2782,7 +2843,6 @@ function renderAIInsights(){
   const trendDir=trend>0.5?'improving':trend<-0.5?'declining':'stable';
   const trendColor=trendDir==='improving'?'var(--green)':trendDir==='declining'?'var(--red)':'var(--amber)';
 
-  // Correct Peak Hours Analysis (Highest average performance)
   const hourlyScores = {};
   results.forEach(r => {
     const h = new Date(r.timestamp).getHours();
@@ -2797,14 +2857,12 @@ function renderAIInsights(){
   const peakHourLabel = peak ? `${peak.hour}:00 - ${(peak.hour + 1) % 24}:00` : 'Unknown';
   const peakHourScore = peak ? Math.round(peak.avg) : null;
 
-  // Weakest and strongest domains
   const typeScores={};
   results.forEach(r=>{if(!typeScores[r.testType])typeScores[r.testType]=[];typeScores[r.testType].push(r.score);});
   const avgByType=Object.entries(typeScores).map(([t,scrs])=>({type:t,avg:Math.round(scrs.reduce((s,v)=>s+v,0)/scrs.length)}));
   const weakest=avgByType.sort((a,b)=>a.avg-b.avg)[0];
   const strongest=avgByType.sort((a,b)=>b.avg-a.avg)[0];
 
-  // Fatigue & Screen Time Correlation
   const dailyMins = {};
   D.sessions.filter(s => s.userId === state.user.email).forEach(s => {
     dailyMins[s.date] = (dailyMins[s.date] || 0) + s.mins;
@@ -2842,7 +2900,6 @@ function renderAIInsights(){
     }
   }
 
-  // Goal alignment insights
   const goalAdvice = {
     studying: "📚 Focus on memory and logic domains to optimize academic retention and sequence tracking.",
     working: "💼 Focus on attention and problem solving to improve deep work efficiency and suppress switch friction.",
@@ -2864,7 +2921,6 @@ function renderAIInsights(){
      text:`Goal is set to <strong>${GOAL_INFO[state.user.goal]?.name||state.user.goal}</strong>. ${goalAdvice[state.user.goal] || 'Track goals and take relevant tests to build custom plans.'}`}
   ].filter(Boolean);
 
-  // Domain performance bars
   const domainBars=avgByType.map(({type,avg})=>{
     const meta=TEST_META[type];
     const color=avg>=80?'var(--green)':avg>=60?'var(--cyan)':'var(--red)';
@@ -2877,7 +2933,6 @@ function renderAIInsights(){
     </div>`;
   }).join('');
 
-  // Assemble dynamic Action Checklist
   const checkListItems = [];
   if (weakest) {
     checkListItems.push({
@@ -2905,6 +2960,10 @@ function renderAIInsights(){
   `).join('');
 
   container.innerHTML=`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:8px;padding:10px 14px">
+      <span class="text-xs muted2">Analytics Engine: <strong style="color:var(--amber)">Local (Heuristic Engine)</strong></span>
+      <span class="text-xs muted">Sign in online to enable Server-Side ML insights.</span>
+    </div>
     <div class="g2 mb-3">
       <div class="card">
         <div class="card-head"><div class="card-title">Cognitive Domain Performance</div></div>
@@ -2926,7 +2985,7 @@ function renderAIInsights(){
       </div>
     </div>
 
-    <div class="g2">
+    <div class="g2" id="ai-insights-cards-grid">
       ${insights.map(ins=>`
         <div class="insight-card">
           <div class="insight-severity ${ins.severity}">● ${ins.severityLabel}</div>
@@ -2935,6 +2994,53 @@ function renderAIInsights(){
           <div class="insight-card-text">${ins.text}</div>
         </div>`).join('')}
     </div>`;
+
+  const token = sessionStorage.getItem('ct_token');
+  if (token) {
+    try {
+      const res = await fetch(`${API_BASE}/analytics/ml_insights`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const ml = await res.json();
+        
+        container.firstElementChild.innerHTML = `
+          <span class="text-xs muted2">Analytics Engine: <strong style="color:var(--green)">Online (Scikit-Learn ML)</strong></span>
+          <span class="text-xs tag tag-green">ML Verified</span>
+        `;
+        
+        const grid = el('ai-insights-cards-grid');
+        if (grid) {
+          const mlCards = `
+            <div class="insight-card" style="border:1.5px solid rgba(0,212,255,0.25);box-shadow:var(--glow-cyan)">
+              <div class="insight-severity low">● ML CLASSIFIER</div>
+              <div class="insight-card-icon">🧠</div>
+              <div class="insight-card-title">ML Fatigue Prediction</div>
+              <div class="insight-card-text">
+                Decision Tree analysis evaluates current fatigue as <strong>${ml.classifier.label}</strong> (probability: ${ml.classifier.probabilityPct}%).
+                <div style="margin-top:6px;font-size:0.7rem;color:var(--text3)" class="mono">
+                  Hour: ${ml.classifier.featuresEvaluated.hourOfDay} | Work: ${ml.classifier.featuresEvaluated.productiveMins}m | Distractions: ${ml.classifier.featuresEvaluated.distractionMins}m
+                </div>
+              </div>
+            </div>
+            <div class="insight-card" style="border:1.5px solid rgba(124,58,237,0.25);box-shadow:var(--glow-violet)">
+              <div class="insight-severity ${ml.trend.direction === 'improving' ? 'low' : ml.trend.direction === 'declining' ? 'high' : 'medium'}">● ML REGRESSION</div>
+              <div class="insight-card-icon">📈</div>
+              <div class="insight-card-title">Linear Regression Projection</div>
+              <div class="insight-card-text">
+                Fit slope: <strong>${ml.trend.slope.toFixed(2)} pts/test</strong>. Next predicted test scores:
+                <strong style="color:var(--cyan)">${ml.trend.projectedScores.length ? ml.trend.projectedScores.join(', ') : 'No projection'}</strong>.
+              </div>
+            </div>
+          `;
+          grid.innerHTML += mlCards;
+        }
+      }
+    } catch (err) {
+      console.warn("Could not retrieve ML insights from server:", err);
+    }
+  }
+}
 }
 
 // ── HISTORY ───────────────────────────────────────────────────────
@@ -3851,11 +3957,61 @@ function exportCsv(){
   toast('CSV exported','success');
 }
 
-// ── CLOUD SYNC (stub) ─────────────────────────────────────────────
-function syncCloud(){
+// ── CLOUD SYNC ───────────────────────────────────────────────────
+async function syncCloud(){
   const dot=el('sync-dot'),lbl=el('sync-label');
+  const token = sessionStorage.getItem('ct_token');
+  if(!token) {
+    dot.className='sync-dot error';
+    lbl.textContent='offline';
+    return;
+  }
+  
   dot.className='sync-dot syncing';lbl.textContent='syncing';
-  setTimeout(()=>{dot.className='sync-dot';lbl.textContent='synced';save();},800);
+  try {
+    const res = await fetch(`${API_BASE}/sync`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        sessions: D.sessions.filter(s => s.userId === state.user.email),
+        testResults: D.testResults.filter(r => r.userId === state.user.email),
+        goals: D.goals,
+        webActivity: D.webActivity,
+        contentHistory: D.contentHistory
+      })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      
+      const otherUsers = {};
+      Object.entries(D.users).forEach(([email, u]) => {
+        if (email !== state.user.email) otherUsers[email] = u;
+      });
+      otherUsers[state.user.email] = D.users[state.user.email];
+      D.users = otherUsers;
+      
+      D.sessions = data.sessions.map(s => ({ ...s, userId: state.user.email }));
+      D.appUsage = data.appUsage;
+      D.testResults = data.testResults;
+      D.goals = data.goals;
+      D.webActivity = data.webActivity;
+      D.contentHistory = data.contentHistory;
+      save();
+      
+      dot.className='sync-dot';
+      lbl.textContent='synced';
+    } else {
+      dot.className='sync-dot error';
+      lbl.textContent='sync err';
+    }
+  } catch (e) {
+    console.warn("Cloud sync failed:", e);
+    dot.className='sync-dot error';
+    lbl.textContent='offline';
+  }
 }
 
 // ── AUTH CANVAS (particle network) ───────────────────────────────
