@@ -1,5 +1,5 @@
-/* FocusLens Service Worker v1 */
-const CACHE_NAME = 'focuslens-v1';
+/* CogniTrack Service Worker v2 */
+const CACHE_NAME = 'cognitrack-v2';
 const ASSETS = [
   './',
   './index.html',

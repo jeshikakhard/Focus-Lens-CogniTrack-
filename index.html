@@ -976,12 +976,19 @@ input,select,textarea{font-family:inherit}
 
       <!-- ── REPORTS ── -->
       <div class="view" id="view-reports">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;flex-wrap:wrap">
           <select id="report-period" class="form-select" style="width:auto;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:9px 14px;color:var(--text2)">
             <option value="today">Today</option>
             <option value="week" selected>This Week</option>
             <option value="month">This Month</option>
+            <option value="custom">Custom Range</option>
           </select>
+          <div id="custom-date-wrap" class="hidden" style="display:flex;align-items:center;gap:8px">
+            <span style="font-size:0.8rem;color:var(--text3)">From:</span>
+            <input type="date" id="report-start" class="form-input" style="width:auto;padding:8px"/>
+            <span style="font-size:0.8rem;color:var(--text3)">To:</span>
+            <input type="date" id="report-end" class="form-input" style="width:auto;padding:8px"/>
+          </div>
           <button class="btn-primary" id="btn-gen-report">Generate Report</button>
           <button class="btn-sm" id="btn-export-report">Export PDF</button>
         </div>
@@ -1189,6 +1196,36 @@ function qs(sel,ctx){return(ctx||document).querySelector(sel);}
 function qsa(sel,ctx){return [...(ctx||document).querySelectorAll(sel)];}
 function rnd(min,max){return Math.floor(Math.random()*(max-min+1))+min;}
 function clamp(v,mn,mx){return Math.max(mn,Math.min(mx,v));}
+function formatTestDetails(r) {
+  const d = r.details;
+  if (!d) return '';
+  let parts = [];
+  if (r.testType === 'reaction') {
+    if (d.best) parts.push(`Best: ${d.best}ms`);
+    if (r.reactionMs) parts.push(`Avg: ${r.reactionMs}ms`);
+    parts.push(`Attempts: ${d.attempts || 5}`);
+  } else if (r.testType === 'memory') {
+    if (d.mode) {
+      if (d.mode === 'Grid Recall') {
+        parts.push(`Grids: ${d.correct}/${d.total}`);
+      } else if (d.mode === 'Sequence Memory') {
+        parts.push(`Max Level: ${d.maxLevel}`);
+      } else if (d.mode === 'Word Recognition') {
+        parts.push(`Words: ${d.correctCount}/10`);
+      }
+    }
+  } else if (r.testType === 'attention') {
+    parts.push(`Hits: ${d.hits || 0}`);
+    parts.push(`Misses: ${d.misses || 0}`);
+    if (d.hitsPerMin) parts.push(`${d.hitsPerMin}/min`);
+  } else if (r.testType === 'logic') {
+    parts.push(`Solved: ${d.correct}/${d.total || 6}`);
+  } else if (r.testType === 'problem') {
+    parts.push(`Solved: ${d.correct}/${d.total || 5}`);
+    if (d.timeUsed) parts.push(`Time: ${d.timeUsed}s`);
+  }
+  return parts.length ? ' · ' + parts.join(' · ') : '';
+}
 
 // ── TOAST ────────────────────────────────────────────────────────
 function toast(msg,type='info'){
@@ -1863,13 +1900,16 @@ function renderRecentTests(){
   el('test-count-badge').textContent=`${getUserTestResults().length} sessions`;
   el('recent-tests-list').innerHTML=results.length?results.map(r=>{
     const meta=TEST_META[r.testType];
-    const color=meta.color;
     const scoreColor=r.score>=80?'var(--green)':r.score>=60?'var(--cyan)':'var(--red)';
+    const detailsStr = formatTestDetails(r);
+    const displayName = (r.testType === 'memory' && r.details && r.details.mode) 
+      ? `${meta.name} (${r.details.mode})` 
+      : meta.name;
     return `<div class="history-item">
       <div class="history-icon" style="background:rgba(255,255,255,0.05);border:1px solid var(--border)">${meta.icon}</div>
       <div class="history-info">
-        <div class="history-title">${meta.name}</div>
-        <div class="history-meta">${timeAgo(r.timestamp)} · ${r.correct||0} correct, ${r.wrong||0} wrong · ${r.duration||0}s</div>
+        <div class="history-title">${displayName}</div>
+        <div class="history-meta">${timeAgo(r.timestamp)} · ${r.duration||0}s${detailsStr}</div>
       </div>
       <div class="history-score">
         <div class="history-score-val" style="color:${scoreColor}">${r.score}</div>
@@ -2917,11 +2957,15 @@ function renderHistory(){
     const meta=TEST_META[r.testType];
     const scoreColor=r.score>=80?'var(--green)':r.score>=60?'var(--cyan)':'var(--red)';
     const iconBg=r.testType==='reaction'?'rgba(0,212,255,0.1)':r.testType==='memory'?'rgba(124,58,237,0.1)':r.testType==='attention'?'rgba(0,255,136,0.1)':r.testType==='logic'?'rgba(251,191,36,0.1)':'rgba(255,71,87,0.1)';
+    const detailsStr = formatTestDetails(r);
+    const displayName = (r.testType === 'memory' && r.details && r.details.mode) 
+      ? `${meta.name} (${r.details.mode})` 
+      : meta.name;
     return `<div class="history-item">
       <div class="history-icon" style="background:${iconBg};border:1px solid var(--border)">${meta.icon}</div>
       <div class="history-info">
-        <div class="history-title">${meta.name}</div>
-        <div class="history-meta">${new Date(r.timestamp).toLocaleDateString()} ${new Date(r.timestamp).toLocaleTimeString()} · ${r.correct||0}✓ ${r.wrong||0}✗ · ${r.duration||0}s${r.reactionMs?` · ${r.reactionMs}ms avg`:''}</div>
+        <div class="history-title">${displayName}</div>
+        <div class="history-meta">${new Date(r.timestamp).toLocaleDateString()} ${new Date(r.timestamp).toLocaleTimeString(undefined, {hour:'2-digit', minute:'2-digit'})} · ${r.duration||0}s${detailsStr}</div>
       </div>
       <div class="history-score">
         <div class="history-score-val" style="color:${scoreColor}">${r.score}</div>
@@ -3107,77 +3151,605 @@ function renderGoals(){
 }
 
 // ── REPORTS ───────────────────────────────────────────────────────
-function setupReports(){
-  el('btn-gen-report').onclick=renderReports;
-  el('report-period').onchange=renderReports;
-  el('btn-export-report').onclick=()=>{
-    const period=el('report-period').value;
-    const pl=period==='today'?'Today':period==='week'?'This Week':'This Month';
-    const s=getTodayStats();const score=calcFocusScore(s);const cogScore=getCognitiveScore()||score;
-    const results=getUserTestResults();
-    const win=window.open('','_blank');
-    win.document.write(`<!DOCTYPE html><html><head><title>CogniTrack Report — ${pl}</title>
-      <style>body{font-family:sans-serif;padding:40px;background:#fff;color:#111;max-width:800px;margin:0 auto}
-      h1{font-size:1.5rem;margin-bottom:4px}h2{font-size:1rem;color:#666;margin-bottom:16px}
-      table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:8px;text-align:left}th{background:#f5f5f5}
-      .score{font-size:3rem;font-weight:700;color:#7c3aed}.grid{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;margin:16px 0}
-      .metric{background:#f9f9f9;border:1px solid #eee;padding:12px;border-radius:8px}
-      .metric-val{font-size:1.5rem;font-weight:700}.metric-lbl{font-size:0.75rem;color:#888;margin-top:2px}</style>
-      </head><body>
-      <h1>CogniTrack Report — ${pl}</h1><h2>User: ${state.user.name} (${state.user.email}) · ${new Date().toLocaleString()}</h2>
-      <div class="score">${cogScore}<span style="font-size:1rem;color:#888">/100</span></div><p style="color:#666;margin-bottom:16px">Cognitive Score</p>
-      <div class="grid">
-        <div class="metric"><div class="metric-val">${score}</div><div class="metric-lbl">Focus Score</div></div>
-        <div class="metric"><div class="metric-val">${fmtMins(s.prod)}</div><div class="metric-lbl">Productive Time</div></div>
-        <div class="metric"><div class="metric-val">${results.length}</div><div class="metric-lbl">Tests Completed</div></div>
-        <div class="metric"><div class="metric-val">${getAvgReaction()||'—'}ms</div><div class="metric-lbl">Avg Reaction</div></div>
-      </div>
-      <h2>Recent Test Sessions</h2>
-      <table><tr><th>Test Type</th><th>Score</th><th>Accuracy</th><th>Date</th></tr>
-      ${results.slice(-10).reverse().map(r=>`<tr><td>${TEST_META[r.testType]?.name||r.testType}</td><td>${r.score}/100</td><td>${r.accuracy}%</td><td>${new Date(r.timestamp).toLocaleDateString()}</td></tr>`).join('')||'<tr><td colspan="4">No tests yet</td></tr>'}
-      </table></body></html>`);
-    win.document.close();setTimeout(()=>win.print(),500);
-    toast('Report opened for printing','success');
+// ── REPORTS ───────────────────────────────────────────────────────
+function getReportData() {
+  if (!state.user) return null;
+  const s = getTodayStats();
+  const score = calcFocusScore(s);
+  const cogScore = getCognitiveScore() || score;
+  const period = el('report-period').value;
+  
+  let pl = 'This Week';
+  let startDate = new Date();
+  let endDate = new Date();
+  endDate.setHours(23,59,59,999);
+  
+  if (period === 'today') {
+    pl = 'Today';
+    startDate.setHours(0,0,0,0);
+  } else if (period === 'week') {
+    pl = 'This Week';
+    startDate.setDate(startDate.getDate() - 7);
+    startDate.setHours(0,0,0,0);
+  } else if (period === 'month') {
+    pl = 'This Month';
+    startDate.setDate(startDate.getDate() - 30);
+    startDate.setHours(0,0,0,0);
+  } else if (period === 'custom') {
+    const sStr = el('report-start').value;
+    const eStr = el('report-end').value;
+    
+    startDate = sStr ? new Date(sStr + 'T00:00:00') : new Date(Date.now() - 86400000 * 7);
+    startDate.setHours(0,0,0,0);
+    
+    endDate = eStr ? new Date(eStr + 'T23:59:59.999') : new Date();
+    endDate.setHours(23,59,59,999);
+    
+    pl = `${startDate.toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'})} - ${endDate.toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'})}`;
+  }
+  
+  const periodSessions = D.sessions.filter(sess => {
+    const sd = new Date(sess.date);
+    return sd >= startDate && sd <= endDate && sess.userId === state.user.email;
+  });
+  
+  const pProd = periodSessions.filter(sess => sess.cat === 'productive').reduce((t, sess) => t + sess.mins, 0);
+  const pDist = periodSessions.filter(sess => sess.cat === 'distraction').reduce((t, sess) => t + sess.mins, 0);
+  const pTotal = periodSessions.reduce((t, sess) => t + sess.mins, 0);
+  
+  const finalProd = pTotal > 0 ? pProd : s.prod;
+  const finalDist = pTotal > 0 ? pDist : s.dist;
+  
+  const pScore = pTotal > 0 ? Math.max(0, Math.min(100, Math.round((pProd/pTotal)*100 - (pDist/pTotal)*20))) : score;
+  const results = getUserTestResults().filter(r => r.timestamp >= startDate.getTime() && r.timestamp <= endDate.getTime());
+  const avgCog = results.length ? Math.round(results.reduce((sum, r) => sum + r.score, 0) / results.length) : cogScore;
+  
+  const rxResults = results.filter(r => r.testType === 'reaction' && r.reactionMs);
+  const avgRx = rxResults.length ? Math.round(rxResults.reduce((sum, r) => sum + r.reactionMs, 0) / rxResults.length) : (getAvgReaction() || 0);
+
+  return {
+    pl,
+    period,
+    startDate,
+    endDate,
+    pProd: finalProd,
+    pDist: finalDist,
+    pTotal,
+    pScore,
+    results,
+    avgCog,
+    avgRx
   };
 }
+
+function setupReports(){
+  el('btn-gen-report').onclick=renderReports;
+  el('report-period').onchange=()=>{
+    const isCustom = el('report-period').value === 'custom';
+    if (isCustom) {
+      el('custom-date-wrap').classList.remove('hidden');
+    } else {
+      el('custom-date-wrap').classList.add('hidden');
+    }
+    renderReports();
+  };
+  el('report-start').onchange=renderReports;
+  el('report-end').onchange=renderReports;
+  el('btn-export-report').onclick=exportPDFReport;
+}
+
+function exportPDFReport(){
+  const data = getReportData();
+  if(!data) return;
+  const { pl, pScore, pProd, pDist, results, avgCog, avgRx } = data;
+  
+  function linearTrend(points){
+    if(points.length<2)return 0;
+    const n=points.length;
+    const sumX=points.reduce((s,_,i)=>s+i,0);
+    const sumY=points.reduce((s,p)=>s+p,0);
+    const sumXY=points.reduce((s,p,i)=>s+i*p,0);
+    const sumX2=points.reduce((s,_,i)=>s+i*i,0);
+    return (n*sumXY-sumX*sumY)/(n*sumX2-sumX*sumX);
+  }
+  const resultsAll = getUserTestResults();
+  const sorted = resultsAll.sort((a,b)=>a.timestamp-b.timestamp);
+  const scoresAll = sorted.map(r=>r.score);
+  const trend = linearTrend(scoresAll);
+  const trendDir = trend > 0.5 ? 'improving' : trend < -0.5 ? 'declining' : 'stable';
+  
+  const hourlyScores = {};
+  resultsAll.forEach(r => {
+    const h = new Date(r.timestamp).getHours();
+    if (!hourlyScores[h]) hourlyScores[h] = [];
+    hourlyScores[h].push(r.score);
+  });
+  const hourlyAvgs = Object.entries(hourlyScores).map(([h, scr]) => ({
+    hour: +h,
+    avg: scr.reduce((sum, s) => sum + s, 0) / scr.length
+  }));
+  const peak = hourlyAvgs.sort((a, b) => b.avg - a.avg)[0];
+  const peakHourLabel = peak ? `${peak.hour}:00 - ${(peak.hour + 1) % 24}:00` : 'Unknown';
+
+  const recs = [];
+  if (pScore < 70) {
+    recs.push(`Block distraction apps during peak working hours to raise Focus score by ~${Math.min(30, 80-pScore)} points.`);
+  }
+  recs.push(`Your highest concentration period is typically 10 AM - 2 PM. Schedule deep work here.`);
+  recs.push(`Replace entertainment content with educational material aligned to your ${GOAL_INFO[state.user.goal]?.name||'goal'} goal.`);
+  if (pDist > pProd) {
+    recs.push(`⚠ Distraction time (${fmtMins(pDist)}) exceeds productive time (${fmtMins(pProd)}). Consider a structured focus block.`);
+  }
+  
+  function cleanDetails(str) {
+    return str ? str.replace(/^\s*·\s*/, '') : '';
+  }
+
+  const win = window.open('','_blank');
+  win.document.write(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>CogniTrack Performance Report — ${pl}</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap');
+    :root {
+      --primary: #7c3aed;
+      --secondary: #00d4ff;
+      --dark: #0f172a;
+      --text: #1e293b;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --bg-light: #f8fafc;
+    }
+    body {
+      font-family: 'Outfit', sans-serif;
+      color: var(--text);
+      background: #ffffff;
+      padding: 40px;
+      line-height: 1.5;
+      margin: 0;
+    }
+    .report-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 20px;
+      border-bottom: 3px solid var(--primary);
+      margin-bottom: 28px;
+    }
+    .logo-area {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--secondary), var(--primary));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .logo-icon svg {
+      width: 22px;
+      height: 22px;
+      stroke: #ffffff;
+      fill: none;
+      stroke-width: 2.2;
+    }
+    .logo-text-wrap {
+      display: flex;
+      flex-direction: column;
+    }
+    .logo-title {
+      font-size: 1.45rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, var(--primary), var(--secondary));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      line-height: 1.1;
+    }
+    .logo-sub {
+      font-size: 0.62rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-family: 'DM Mono', monospace;
+    }
+    .metadata {
+      text-align: right;
+    }
+    .metadata h1 {
+      font-size: 1.1rem;
+      margin: 0 0 4px 0;
+      color: var(--dark);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+    .metadata p {
+      margin: 2px 0;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .metric-card {
+      border: 1px solid var(--border);
+      background: var(--bg-light);
+      border-radius: 10px;
+      padding: 14px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .metric-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 4px;
+      background: var(--primary);
+    }
+    .metric-card.sec::before {
+      background: var(--secondary);
+    }
+    .metric-card.green::before {
+      background: #10b981;
+    }
+    .metric-card.cyan::before {
+      background: #00d4ff;
+    }
+    .metric-label {
+      font-size: 0.68rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+    }
+    .metric-value {
+      font-size: 1.6rem;
+      font-weight: 800;
+      color: var(--dark);
+      line-height: 1.2;
+    }
+    .metric-sub {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+    .section-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--dark);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin: 24px 0 14px 0;
+      letter-spacing: 0.03em;
+    }
+    .table-wrap {
+      width: 100%;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 20px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th {
+      background: var(--bg-light);
+      color: var(--dark);
+      font-weight: 600;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 10px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    td {
+      padding: 10px 14px;
+      font-size: 0.78rem;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      vertical-align: middle;
+    }
+    tr:last-child td {
+      border-bottom: none;
+    }
+    .score-badge {
+      font-weight: 700;
+      color: var(--primary);
+      font-family: 'DM Mono', monospace;
+    }
+    .grid-2col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .section-block {
+      margin-bottom: 20px;
+    }
+    .goal-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .goal-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: var(--bg-light);
+    }
+    .goal-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--dark);
+      margin-bottom: 6px;
+    }
+    .goal-bar {
+      height: 5px;
+      background: #e2e8f0;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .goal-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--primary), var(--secondary));
+      border-radius: 3px;
+    }
+    .insights-box {
+      border: 1px dashed var(--primary);
+      background: #fbfbfe;
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .insight-item {
+      display: flex;
+      gap: 8px;
+      font-size: 0.78rem;
+      line-height: 1.5;
+      margin-bottom: 10px;
+      align-items: flex-start;
+    }
+    .insight-item:last-child {
+      margin-bottom: 0;
+    }
+    .insight-bullet {
+      color: var(--primary);
+      font-size: 1.1rem;
+      line-height: 1;
+      margin-top: -2px;
+    }
+    .footer {
+      margin-top: 36px;
+      text-align: center;
+      font-size: 0.62rem;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+    @media print {
+      body {
+        padding: 0;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .no-print {
+        display: none;
+      }
+      .page-break {
+        page-break-before: always;
+      }
+      .section-block {
+        page-break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="report-header">
+    <div class="logo-area">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M19.07 4.93l-2.12 2.12M7.05 16.95l-2.12 2.12"/></svg>
+      </div>
+      <div class="logo-text-wrap">
+        <span class="logo-title">CogniTrack</span>
+        <span class="logo-sub">Cognitive Performance Monitor</span>
+      </div>
+    </div>
+    <div class="metadata">
+      <h1>Executive Summary Report</h1>
+      <p><strong>Generated:</strong> ${new Date().toLocaleString()}</p>
+      <p><strong>Date Range:</strong> ${pl}</p>
+      <p><strong>User:</strong> ${state.user.name} (${state.user.email})</p>
+    </div>
+  </div>
+
+  <div class="metrics-grid">
+    <div class="metric-card">
+      <div class="metric-label">Cognitive Score</div>
+      <div class="metric-value">${avgCog}/100</div>
+      <div class="metric-sub">Domain average</div>
+    </div>
+    <div class="metric-card sec">
+      <div class="metric-label">Focus Score</div>
+      <div class="metric-value">${pScore}%</div>
+      <div class="metric-sub">Activity efficiency</div>
+    </div>
+    <div class="metric-card green">
+      <div class="metric-label">Productive Time</div>
+      <div class="metric-value">${fmtMins(pProd)}</div>
+      <div class="metric-sub">Logged deep work</div>
+    </div>
+    <div class="metric-card cyan">
+      <div class="metric-label">Assessments</div>
+      <div class="metric-value">${results.length}</div>
+      <div class="metric-sub">Completed tests</div>
+    </div>
+  </div>
+
+  <div class="section-block">
+    <div class="section-title">Cognitive Assessments Log</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Assessment Module</th>
+            <th>Configuration / Sub-mode Details</th>
+            <th>Score</th>
+            <th>Accuracy</th>
+            <th>Date &amp; Time</th>
+            <th>Duration</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${results.length ? results.slice(-15).reverse().map(r => {
+            const meta = TEST_META[r.testType];
+            const detailsStr = cleanDetails(formatTestDetails(r));
+            const sub = (r.details && r.details.mode) ? r.details.mode : 'Standard';
+            const detailLabel = detailsStr ? ' <br><small style="color:var(--text-muted)">' + detailsStr + '</small>' : '';
+            return '<tr>' +
+              '<td><strong>' + meta.icon + ' ' + meta.name + '</strong></td>' +
+              '<td>' + sub + detailLabel + '</td>' +
+              '<td><span class="score-badge">' + r.score + '/100</span></td>' +
+              '<td>' + r.accuracy + '%</td>' +
+              '<td>' + new Date(r.timestamp).toLocaleDateString() + ' ' + new Date(r.timestamp).toLocaleTimeString(undefined, {hour:'2-digit', minute:'2-digit'}) + '</td>' +
+              '<td>' + r.duration + 's</td>' +
+            '</tr>';
+          }).join('') : '<tr><td colspan="6" style="text-align:center; color:var(--text-muted)">No cognitive assessments taken in this period.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid-2col section-block">
+    <div>
+      <div class="section-title">Active Goals &amp; Daily Progress</div>
+      <div class="goal-list">
+        ${D.goals.map(g => {
+          const info = GOAL_INFO[g.type] || { emoji: '🎯', name: g.type };
+          return '<div class="goal-item">' +
+            '<div class="goal-header">' +
+              '<span>' + info.emoji + ' <strong>' + g.name + '</strong> (' + info.name + ')</span>' +
+              '<span><strong>' + g.progress + '%</strong> (' + Math.round(g.target*g.progress/100) + '/' + g.target + 'm)</span>' +
+            '</div>' +
+            '<div class="goal-bar"><div class="goal-fill" style="width:' + g.progress + '%"></div></div>' +
+          '</div>';
+        }).join('') || '<p style="color:var(--text-muted); font-size:0.8rem">No tracking goals configured.</p>'}
+      </div>
+    </div>
+    
+    <div>
+      <div class="section-title">AI Cognitive Action &amp; Insights</div>
+      <div class="insights-box">
+        ${recs.map(rec => 
+          '<div class="insight-item">' +
+            '<span class="insight-bullet">✦</span>' +
+            '<div class="insight-text">' + rec + '</div>' +
+          '</div>'
+        ).join('')}
+        <div class="insight-item" style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border)">
+          <span class="insight-bullet">📈</span>
+          <div class="insight-text">
+            Performance trend is currently <strong>${trendDir}</strong>.
+            ${peak ? `Peak cognitive alertness occurs between <strong>${peakHourLabel}</strong>.` : ''}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <p>CogniTrack Cognitive Performance Report &copy; ${new Date().getFullYear()} · All rights reserved · Strictly Confidential</p>
+  </div>
+</body>
+</html>`);
+  win.document.close();
+  setTimeout(()=>win.print(), 800);
+  toast('Premium report generated successfully','success');
+}
+
 function renderReports(){
   if(!state.user)return;
-  const s=getTodayStats();const score=calcFocusScore(s);const cogScore=getCognitiveScore()||score;
-  const period=el('report-period').value;
-  const pl=period==='today'?'Today':period==='week'?'This Week':'This Month';
-  const cutoffDays=period==='today'?0:period==='week'?7:30;
-  const cutoff=new Date();cutoff.setDate(cutoff.getDate()-cutoffDays);cutoff.setHours(0,0,0,0);
-  const periodSessions=D.sessions.filter(s=>{ const sd=new Date(s.date);return sd>=cutoff&&s.userId===state.user.email;});
-  const pProd=periodSessions.filter(s=>s.cat==='productive').reduce((t,s)=>t+s.mins,0);
-  const pDist=periodSessions.filter(s=>s.cat==='distraction').reduce((t,s)=>t+s.mins,0);
-  const pTotal=periodSessions.reduce((t,s)=>t+s.mins,0);
-  const pScore=pTotal>0?Math.max(0,Math.min(100,Math.round((pProd/pTotal)*100-(pDist/pTotal)*20))):score;
-  const pEff=pTotal>0?Math.round(pProd/pTotal*100):(s.total?Math.round(s.prod/s.total*100):0);
-  const results=getUserTestResults().filter(r=>new Date(r.timestamp)>=cutoff);
-  const avgCog=results.length?Math.round(results.reduce((s,r)=>s+r.score,0)/results.length):cogScore;
+  const data = getReportData();
+  if(!data) return;
+  const { pl, pScore, pProd, pDist, results, avgCog } = data;
+  
   const metrics=[
     {label:'Cognitive Score',value:avgCog,sub:'/ 100',cls:avgCog>=70?'tag-green':avgCog>=50?'tag-yellow':'tag-red'},
     {label:'Focus Score',    value:pScore,sub:pl,   cls:pScore>=70?'tag-green':pScore>=50?'tag-yellow':'tag-red'},
-    {label:'Productive',     value:fmtMins(pTotal>0?pProd:s.prod),sub:pl,cls:'tag-green'},
+    {label:'Productive',     value:fmtMins(pProd),sub:pl,cls:'tag-green'},
     {label:'Tests Done',     value:results.length, sub:pl,cls:'tag-cyan'}
   ];
-  el('report-out').innerHTML=`
-    <div class="report-metric-grid">${metrics.map(m=>`<div class="stat-card"><div class="stat-label">${m.label}</div><div class="stat-value">${m.value}</div><div class="stat-sub">${m.sub} <span class="tag ${m.cls}" style="font-size:0.6rem;padding:1px 5px">${m.label==='Cognitive Score'?(avgCog>=70?'Good':avgCog>=50?'Average':'Low'):''}</span></div></div>`).join('')}</div>
+  
+  const metricsHtml = metrics.map(m => {
+    const labelTag = m.label === 'Cognitive Score' ? ' <span class="tag ' + m.cls + '" style="font-size:0.6rem;padding:1px 5px">' + (avgCog >= 70 ? 'Good' : avgCog >= 50 ? 'Average' : 'Low') + '</span>' : '';
+    return '<div class="stat-card">' +
+      '<div class="stat-label">' + m.label + '</div>' +
+      '<div class="stat-value">' + m.value + '</div>' +
+      '<div class="stat-sub">' + m.sub + labelTag + '</div>' +
+    '</div>';
+  }).join('');
+
+  const testPerformanceHtml = results.length ? results.slice(-5).reverse().map(r => {
+    const meta = TEST_META[r.testType];
+    const scoreColor = r.score >= 80 ? 'var(--green)' : r.score >= 60 ? 'var(--cyan)' : 'var(--red)';
+    const subMode = (r.testType === 'memory' && r.details && r.details.mode) ? ' (' + r.details.mode + ')' : '';
+    return '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.04)">' +
+      '<span>' + meta.icon + ' ' + meta.name + subMode + '</span>' +
+      '<div style="flex:1;margin:0 12px"><div class="prog-track"><div class="prog-fill" style="width:' + r.score + '%;background:' + scoreColor + '"></div></div></div>' +
+      '<span class="mono text-sm" style="color:' + scoreColor + '">' + r.score + '/100</span>' +
+    '</div>';
+  }).join('') : '<p class="text-sm muted">No tests in this period.</p>';
+
+  const goalProgressHtml = D.goals.map(g => {
+    const info = GOAL_INFO[g.type] || { emoji: '🎯' };
+    const pBarColor = g.progress >= 70 ? 'green' : g.progress >= 40 ? '' : 'red';
+    return '<div style="margin-bottom:12px">' +
+      '<div style="display:flex;justify-content:space-between;margin-bottom:4px">' +
+        '<span class="text-sm muted2">' + info.emoji + ' ' + g.name + '</span>' +
+        '<span class="mono text-sm muted">' + g.progress + '%</span>' +
+      '</div>' +
+      '<div class="prog-track"><div class="prog-fill ' + pBarColor + '" style="width:' + g.progress + '%"></div></div>' +
+    '</div>';
+  }).join('') || '<p class="text-sm muted">No goals configured.</p>';
+
+  const aiRecsHtml = [
+    pScore < 70 ? '<div class="insight-row"><div class="insight-dot"></div><div class="insight-text">Block distraction apps during 9AM–12PM to improve focus score by ~' + Math.min(30, 80 - pScore) + ' points.</div></div>' : '',
+    '<div class="insight-row"><div class="insight-dot"></div><div class="insight-text">Your highest concentration period is typically 10AM–2PM. Schedule deep work here.</div></div>',
+    '<div class="insight-row"><div class="insight-dot"></div><div class="insight-text">Replace entertainment content with educational material aligned to your ' + (GOAL_INFO[state.user.goal]?.name || 'goal') + ' goal.</div></div>',
+    pDist > pProd ? '<div class="insight-row"><div class="insight-dot" style="background:var(--red)"></div><div class="insight-text">⚠ Distraction time (' + fmtMins(pDist) + ') exceeds productive time (' + fmtMins(pProd) + '). Consider a structured focus block.</div></div>' : ''
+  ].filter(Boolean).join('');
+
+  el('report-out').innerHTML = `
+    <div class="report-metric-grid">${metricsHtml}</div>
     <div class="report-section">
       <div class="report-section-title">Test Performance — ${pl}</div>
-      ${results.length?results.slice(-5).reverse().map(r=>{const meta=TEST_META[r.testType];const scoreColor=r.score>=80?'var(--green)':r.score>=60?'var(--cyan)':'var(--red)';return`<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.04)"><span>${meta.icon} ${meta.name}</span><div style="flex:1;margin:0 12px"><div class="prog-track"><div class="prog-fill" style="width:${r.score}%;background:${scoreColor}"></div></div></div><span class="mono text-sm" style="color:${scoreColor}">${r.score}/100</span></div>`;}).join(''):'<p class="text-sm muted">No tests in this period.</p>'}
+      ${testPerformanceHtml}
     </div>
     <div class="report-section">
       <div class="report-section-title">Goal Progress — ${pl}</div>
-      ${D.goals.map(g=>{const info=GOAL_INFO[g.type]||{emoji:'🎯'};return`<div style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;margin-bottom:4px"><span class="text-sm muted2">${info.emoji} ${g.name}</span><span class="mono text-sm muted">${g.progress}%</span></div><div class="prog-track"><div class="prog-fill ${g.progress>=70?'green':g.progress>=40?'':'red'}" style="width:${g.progress}%"></div></div></div>`;}).join('')||'<p class="text-sm muted">No goals configured.</p>'}
+      ${goalProgressHtml}
     </div>
     <div class="report-section">
       <div class="report-section-title">AI Recommendations</div>
-      ${pScore<70?`<div class="insight-row"><div class="insight-dot"></div><div class="insight-text">Block distraction apps during 9AM–12PM to improve focus score by ~${Math.min(30,80-pScore)} points.</div></div>`:''}
-      <div class="insight-row"><div class="insight-dot"></div><div class="insight-text">Your highest concentration period is typically 10AM–2PM. Schedule deep work here.</div></div>
-      <div class="insight-row"><div class="insight-dot"></div><div class="insight-text">Replace entertainment content with educational material aligned to your ${GOAL_INFO[state.user.goal]?.name||'goal'} goal.</div></div>
-      ${pDist>pProd?`<div class="insight-row"><div class="insight-dot" style="background:var(--red)"></div><div class="insight-text">⚠ Distraction time (${fmtMins(pDist)}) exceeds productive time (${fmtMins(pProd)}). Consider a structured focus block.</div></div>`:''}
-    </div>`;
+      ${aiRecsHtml}
+    </div>
+  `;
 }
 
 // ── SETTINGS ──────────────────────────────────────────────────────
