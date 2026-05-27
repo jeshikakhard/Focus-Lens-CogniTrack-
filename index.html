@@ -2742,36 +2742,86 @@ function renderAIInsights(){
   const trendDir=trend>0.5?'improving':trend<-0.5?'declining':'stable';
   const trendColor=trendDir==='improving'?'var(--green)':trendDir==='declining'?'var(--red)':'var(--amber)';
 
-  // Peak hours analysis
-  const hourCounts={};
-  results.forEach(r=>{const h=new Date(r.timestamp).getHours();hourCounts[h]=(hourCounts[h]||0)+1;});
-  const peakHour=Object.entries(hourCounts).sort((a,b)=>b[1]-a[1])[0];
-  const peakHourLabel=peakHour?`${peakHour[0]}:00-${(+peakHour[0]+1)%24}:00`:'Unknown';
+  // Correct Peak Hours Analysis (Highest average performance)
+  const hourlyScores = {};
+  results.forEach(r => {
+    const h = new Date(r.timestamp).getHours();
+    if (!hourlyScores[h]) hourlyScores[h] = [];
+    hourlyScores[h].push(r.score);
+  });
+  const hourlyAvgs = Object.entries(hourlyScores).map(([h, scr]) => ({
+    hour: +h,
+    avg: scr.reduce((sum, s) => sum + s, 0) / scr.length
+  }));
+  const peak = hourlyAvgs.sort((a, b) => b.avg - a.avg)[0];
+  const peakHourLabel = peak ? `${peak.hour}:00 - ${(peak.hour + 1) % 24}:00` : 'Unknown';
+  const peakHourScore = peak ? Math.round(peak.avg) : null;
 
-  // Weakest domain
+  // Weakest and strongest domains
   const typeScores={};
   results.forEach(r=>{if(!typeScores[r.testType])typeScores[r.testType]=[];typeScores[r.testType].push(r.score);});
-  const avgByType=Object.entries(typeScores).map(([t,scores])=>({type:t,avg:Math.round(scores.reduce((s,v)=>s+v,0)/scores.length)}));
+  const avgByType=Object.entries(typeScores).map(([t,scrs])=>({type:t,avg:Math.round(scrs.reduce((s,v)=>s+v,0)/scrs.length)}));
   const weakest=avgByType.sort((a,b)=>a.avg-b.avg)[0];
   const strongest=avgByType.sort((a,b)=>b.avg-a.avg)[0];
 
-  // Fatigue pattern
-  const fatigue=calcFatigue();
-  const avgRx=getAvgReaction();
+  // Fatigue & Screen Time Correlation
+  const dailyMins = {};
+  D.sessions.filter(s => s.userId === state.user.email).forEach(s => {
+    dailyMins[s.date] = (dailyMins[s.date] || 0) + s.mins;
+  });
+  const highScreenDays = Object.entries(dailyMins).filter(([_, mins]) => mins >= 180).map(e => e[0]);
+  const lowScreenDays = Object.entries(dailyMins).filter(([_, mins]) => mins < 60).map(e => e[0]);
+  
+  let highScreenAvg = 0, highScreenCount = 0;
+  let lowScreenAvg = 0, lowScreenCount = 0;
+  
+  results.forEach(r => {
+    const rDate = new Date(r.timestamp).toDateString();
+    if (highScreenDays.includes(rDate)) {
+      highScreenAvg += r.score;
+      highScreenCount++;
+    } else if (lowScreenDays.includes(rDate)) {
+      lowScreenAvg += r.score;
+      lowScreenCount++;
+    }
+  });
+  
+  let screenFatigueInsight = null;
+  if (highScreenCount > 0 && lowScreenCount > 0) {
+    const hsAvg = highScreenAvg / highScreenCount;
+    const lsAvg = lowScreenAvg / lowScreenCount;
+    const diff = lsAvg - hsAvg;
+    if (diff > 5) {
+      screenFatigueInsight = {
+        icon: '🔋',
+        title: 'Screen-Time Fatigue Correlation',
+        severity: 'high',
+        severityLabel: 'Warning',
+        text: `Cognitive scores drop by an average of <strong>${Math.round(diff)} points</strong> (from ${Math.round(lsAvg)} to ${Math.round(hsAvg)}) on days exceeding 3 hours of screen tracking. Plan cognitive tests prior to long screen blocks.`
+      };
+    }
+  }
+
+  // Goal alignment insights
+  const goalAdvice = {
+    studying: "📚 Focus on memory and logic domains to optimize academic retention and sequence tracking.",
+    working: "💼 Focus on attention and problem solving to improve deep work efficiency and suppress switch friction.",
+    creative: "🎨 Keep cognitive load balanced; practice sequence memory to boost spatial reasoning.",
+    fitness: "🏃 High reaction speeds align with motor coordination goals; take visual triggers daily."
+  };
 
   const insights=[
     {icon:'📈',title:'Performance Trend',severity:trendDir==='improving'?'low':trendDir==='declining'?'high':'medium',severityLabel:trendDir==='improving'?'Positive':'stable'===trendDir?'Stable':'Warning',
      text:trendDir==='improving'?`Your cognitive scores are improving (+${trend.toFixed(1)} pts/session trend). Your practice consistency is paying off.`:trendDir==='declining'?`Score trend shows decline (${trend.toFixed(1)} pts/session). Consider reducing test frequency, prioritizing sleep, and spacing sessions.`:`Performance is stable. To improve, increase test frequency and challenge yourself with harder difficulty levels.`},
     {icon:'🕐',title:'Peak Performance Hours',severity:'low',severityLabel:'Insight',
-     text:`Based on your test timestamps, your most active cognitive period is around <strong>${peakHourLabel}</strong>. Schedule your most important work and study sessions during this window for optimal performance.`},
+     text:`Your highest test average is logged around <strong>${peakHourLabel}</strong> (avg: ${peakHourScore||0}/100). Schedule your most demanding intellectual work during this peak cognitive efficiency window.`},
     weakest?{icon:'⚠️',title:`Weak Domain: ${TEST_META[weakest.type]?.name||weakest.type}`,severity:'medium',severityLabel:'Action Required',
-     text:`Your ${TEST_META[weakest.type]?.name} score averages ${weakest.avg}/100 — your lowest domain. Focus your practice here. Take this test daily for 7 days to see improvement.`}:null,
+     text:`Your ${TEST_META[weakest.type]?.name} score averages ${weakest.avg}/100 — your lowest domain. Practice this test daily to build neural connections and improve scores.`}:null,
     strongest?{icon:'⭐',title:`Strength: ${TEST_META[strongest.type]?.name||strongest.type}`,severity:'low',severityLabel:'Strength',
      text:`You excel at ${TEST_META[strongest.type]?.name} with an average score of ${strongest.avg}/100. Leverage this cognitive strength in your daily work.`}:null,
-    avgRx?{icon:'⚡',title:'Reaction Speed Analysis',severity:avgRx<300?'low':'medium',severityLabel:avgRx<250?'Elite':avgRx<300?'Good':'Needs Work',
-     text:`Your average reaction time is ${avgRx}ms. ${avgRx<250?'This is elite-level. Excellent neural processing speed.':avgRx<300?'This is good. Regular practice can push you below 250ms.':avgRx<400?'Practice reaction tests daily. Take breaks between attempts for best results.':'Reaction time above 400ms suggests fatigue or low arousal. Test earlier in the day.'}`}:null,
-    {icon:'🧠',title:'Cognitive Load Recommendation',severity:'low',severityLabel:'Advice',
-     text:`Based on ${results.length} sessions: ${results.length<5?'You\'re just starting out. Consistency matters more than scores. Aim for at least one test per day.':results.length<20?'Good progress. Mix different test types to train multiple cognitive domains simultaneously.':'Advanced user. Consider timing your sessions: morning for memory and logic, afternoon for reaction and attention.'}`}
+    screenFatigueInsight,
+    {icon:'🧠',title:'Goal Alignment Advice',severity:'low',severityLabel:'Goal Support',
+     text:`Goal is set to <strong>${GOAL_INFO[state.user.goal]?.name||state.user.goal}</strong>. ${goalAdvice[state.user.goal] || 'Track goals and take relevant tests to build custom plans.'}`}
   ].filter(Boolean);
 
   // Domain performance bars
@@ -2787,6 +2837,33 @@ function renderAIInsights(){
     </div>`;
   }).join('');
 
+  // Assemble dynamic Action Checklist
+  const checkListItems = [];
+  if (weakest) {
+    checkListItems.push({
+      task: `Practice <strong>${TEST_META[weakest.type]?.name}</strong> in the Test Center to raise your domain average from ${weakest.avg}/100.`,
+      view: 'tests'
+    });
+  }
+  if (peak) {
+    checkListItems.push({
+      task: `Schedule your next deep work or study session around <strong>${peakHourLabel}</strong> to leverage peak cognitive arousal.`,
+      view: 'goals'
+    });
+  }
+  checkListItems.push({
+    task: `Review your domain and application rules in <strong>Web Activity</strong> to block distractions and raise Focus score.`,
+    view: 'web'
+  });
+
+  const checkListHtml = checkListItems.map((item, idx) => `
+    <div style="display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,0.03);cursor:pointer;transition:background 0.2s" onclick="document.querySelector('[data-view=${item.view}]').click()" onmouseover="this.style.background='rgba(255,255,255,0.02)'" onmouseout="this.style.background='transparent'">
+      <div style="width:20px;height:20px;border-radius:50%;border:1.5px solid var(--cyan);display:flex;align-items:center;justify-content:center;color:var(--cyan);font-family:'DM Mono',monospace;font-size:0.75rem;font-weight:600;flex-shrink:0;margin-top:2px">${idx+1}</div>
+      <div style="font-size:0.84rem;color:var(--text2);line-height:1.5;flex:1">${item.task}</div>
+      <div style="font-size:0.75rem;color:var(--cyan);font-family:'DM Mono',monospace;letter-spacing:0.04em;text-transform:uppercase;margin-top:3px;white-space:nowrap">Go →</div>
+    </div>
+  `).join('');
+
   container.innerHTML=`
     <div class="g2 mb-3">
       <div class="card">
@@ -2801,6 +2878,14 @@ function renderAIInsights(){
         </div>
       </div>
     </div>
+    
+    <div class="card mb-3" style="padding:16px 20px">
+      <div class="card-head" style="margin-bottom:12px"><div class="card-title" style="color:var(--cyan)">Personalized Cognitive Action Plan</div></div>
+      <div style="display:flex;flex-direction:column;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:rgba(0,0,0,0.1)">
+        ${checkListHtml}
+      </div>
+    </div>
+
     <div class="g2">
       ${insights.map(ins=>`
         <div class="insight-card">
