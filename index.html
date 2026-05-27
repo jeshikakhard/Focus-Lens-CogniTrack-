@@ -3726,6 +3726,15 @@
 
     // ── PASSWORD HASHING ─────────────────────────────────────────────
     async function hashPw(pw) {
+      if (typeof crypto === 'undefined' || !crypto.subtle) {
+        // Fallback deterministic hashing for non-secure contexts (e.g. file://)
+        let hash = 5381;
+        const str = 'ct2024:' + pw;
+        for (let i = 0; i < str.length; i++) {
+          hash = (hash * 33) ^ str.charCodeAt(i);
+        }
+        return 'fb_' + (hash >>> 0).toString(16);
+      }
       const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ct2024:' + pw));
       return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
     }

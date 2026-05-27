@@ -394,8 +394,39 @@ def ml_insights():
 
 # ── INIT DATABASE ─────────────────────────────────────────────────────
 
+def seed_database():
+    if not User.query.get('demo@cognitrack.app'):
+        demo_user = User(
+            email='demo@cognitrack.app',
+            name='Alex Demo',
+            goal='studying',
+            password_hash=generate_password_hash('demo123'),
+            role='admin'
+        )
+        db.session.add(demo_user)
+    if not User.query.get('admin@cognitrack.app'):
+        admin_user = User(
+            email='admin@cognitrack.app',
+            name='Admin User',
+            goal='working',
+            password_hash=generate_password_hash('admin123'),
+            role='admin'
+        )
+        db.session.add(admin_user)
+    if not User.query.get('jane@example.com'):
+        jane_user = User(
+            email='jane@example.com',
+            name='Jane Smith',
+            goal='working',
+            password_hash=generate_password_hash('jane123'),
+            role='member'
+        )
+        db.session.add(jane_user)
+    db.session.commit()
+
 if __name__ == '__main__':
     with app.app_context():
         db.create_all()
+        seed_database()
     # Run locally on 5000
     app.run(host='0.0.0.0', port=5000, debug=True)
