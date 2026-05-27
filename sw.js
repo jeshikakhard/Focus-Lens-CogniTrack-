@@ -28,6 +28,7 @@ self.addEventListener('fetch', event => {
   // Don't intercept API calls
   if (event.request.url.includes('script.google.com') ||
       event.request.url.includes('fonts.googleapis.com') ||
+      event.request.url.includes('/api/') ||
       event.request.method !== 'GET') {
     return;
   }
