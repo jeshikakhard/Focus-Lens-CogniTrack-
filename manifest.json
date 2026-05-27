@@ -1,12 +1,12 @@
 {
-  "name": "FocusLens — Productivity Intelligence",
-  "short_name": "FocusLens",
-  "description": "Cross-platform app usage tracker, focus scorer, and productivity analyzer",
+  "name": "CogniTrack — Cognitive Performance Monitor",
+  "short_name": "CogniTrack",
+  "description": "AI-powered cognitive performance monitoring. Track memory, attention, reaction time, and cognitive health.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0f0f0f",
-  "theme_color": "#0f0f0f",
+  "background_color": "#080b14",
+  "theme_color": "#00d4ff",
   "orientation": "any",
   "icons": [
     {
@@ -22,13 +22,19 @@
       "purpose": "any maskable"
     }
   ],
-  "categories": ["productivity", "utilities"],
+  "categories": ["health", "productivity", "utilities"],
   "shortcuts": [
+    {
+      "name": "Test Center",
+      "short_name": "Tests",
+      "url": "./index.html",
+      "description": "Run cognitive performance tests"
+    },
     {
       "name": "Dashboard",
       "short_name": "Dashboard",
       "url": "./index.html",
-      "description": "View your focus dashboard"
+      "description": "View your cognitive dashboard"
     }
   ]
 }
